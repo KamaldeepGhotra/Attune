@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -39,3 +39,9 @@ def callback(code: str, db: Session = Depends(get_db)) -> RedirectResponse:
     session_token = create_session_token(profile["id"])
     redirect_response.set_cookie(SESSION_COOKIE_NAME, session_token, httponly=True)
     return redirect_response
+
+
+@router.post("/logout")
+def logout(response: Response) -> dict:
+    response.delete_cookie(SESSION_COOKIE_NAME, httponly=True)
+    return {"status": "logged_out"}

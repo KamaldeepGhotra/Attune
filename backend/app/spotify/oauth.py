@@ -34,3 +34,13 @@ def exchange_code_for_tokens(code: str) -> dict:
     )
     response.raise_for_status()
     return response.json()
+
+
+def refresh_access_token(refresh_token: str) -> dict:
+    response = httpx.post(
+        SPOTIFY_TOKEN_URL,
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token},
+        auth=(settings.spotify_client_id, settings.spotify_client_secret),
+    )
+    response.raise_for_status()
+    return response.json()

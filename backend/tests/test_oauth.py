@@ -2,7 +2,7 @@ import httpx
 import respx
 
 from app.config import settings
-from app.spotify.oauth import build_authorize_url, exchange_code_for_tokens
+from app.spotify.oauth import build_authorize_url, exchange_code_for_tokens, refresh_access_token
 
 
 def test_build_authorize_url_contains_client_id_and_state():
@@ -23,3 +23,17 @@ def test_exchange_code_for_tokens_returns_token_payload():
 
     assert tokens["access_token"] == "abc"
     assert tokens["refresh_token"] == "xyz"
+
+
+@respx.mock
+def test_refresh_access_token_sends_refresh_grant_and_returns_new_token():
+    route = respx.post("https://accounts.spotify.com/api/token").mock(
+        return_value=httpx.Response(200, json={"access_token": "new-access"})
+    )
+
+    tokens = refresh_access_token("old-refresh")
+
+    assert tokens["access_token"] == "new-access"
+    body = route.calls.last.request.content.decode()
+    assert "grant_type=refresh_token" in body
+    assert "refresh_token=old-refresh" in body

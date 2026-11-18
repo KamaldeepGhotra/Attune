@@ -31,3 +31,15 @@ def test_callback_creates_user_and_redirects_to_frontend(mock_exchange, mock_pro
 
     user = test_db_session.query(User).filter_by(spotify_user_id="spotify_abc123").one()
     assert user.access_token == "abc"
+
+
+def test_logout_clears_the_session_cookie():
+    client = TestClient(app)
+    client.cookies.set("attune_session", "some-session-token")
+
+    response = client.post("/auth/logout")
+
+    assert response.status_code == 200
+    set_cookie = response.headers["set-cookie"]
+    assert "attune_session=" in set_cookie
+    assert "Max-Age=0" in set_cookie
