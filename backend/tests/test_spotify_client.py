@@ -1,7 +1,12 @@
+import json
+
 import httpx
+import pytest
 import respx
 
 from app.spotify.client import (
+    add_items_to_playlist,
+    create_playlist,
     get_current_user_profile,
     get_my_playlists,
     get_playlist_tracks,
@@ -102,3 +107,46 @@ def test_search_tracks_returns_items_list():
     assert route.calls.last.request.url.params["type"] == "track"
     assert route.calls.last.request.url.params["q"] == "dream pop"
     assert route.calls.last.request.url.params["limit"] == "2"
+
+
+@respx.mock
+def test_get_my_playlists_follows_pagination():
+    page_two = "https://api.spotify.com/v1/me/playlists?offset=50&limit=50"
+    respx.get(page_two).mock(return_value=httpx.Response(200, json={"items": [{"id": "p2"}], "next": None}))
+    respx.get("https://api.spotify.com/v1/me/playlists", params={"limit": "50"}).mock(
+        return_value=httpx.Response(200, json={"items": [{"id": "p1"}], "next": page_two})
+    )
+
+    playlists = get_my_playlists("fake-token")
+
+    assert [playlist["id"] for playlist in playlists] == ["p1", "p2"]
+
+
+@respx.mock
+def test_add_items_to_playlist_posts_uris():
+    route = respx.post("https://api.spotify.com/v1/playlists/p1/items").mock(
+        return_value=httpx.Response(201, json={"snapshot_id": "s"})
+    )
+
+    add_items_to_playlist("fake-token", "p1", ["spotify:track:1"])
+
+    assert json.loads(route.calls.last.request.content) == {"uris": ["spotify:track:1"]}
+
+
+@respx.mock
+def test_add_items_to_playlist_raises_on_403():
+    respx.post("https://api.spotify.com/v1/playlists/p1/items").mock(return_value=httpx.Response(403))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        add_items_to_playlist("fake-token", "p1", ["spotify:track:1"])
+
+
+@respx.mock
+def test_create_playlist_posts_private_playlist():
+    created = {"id": "new", "name": "Late Night"}
+    route = respx.post("https://api.spotify.com/v1/me/playlists").mock(return_value=httpx.Response(201, json=created))
+
+    playlist = create_playlist("fake-token", "Late Night")
+
+    assert json.loads(route.calls.last.request.content) == {"name": "Late Night", "public": False}
+    assert playlist == created

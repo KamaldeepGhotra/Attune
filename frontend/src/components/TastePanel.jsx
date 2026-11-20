@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-
-import { fetchPlaylists } from "../api/client";
+import { useState } from "react";
 
 const BASED_ON_OPTIONS = [
   { value: "recent", label: "Recent" },
@@ -29,18 +27,11 @@ function Pill({ selected, onClick, children }) {
   );
 }
 
-export default function TastePanel({ onSubmit, disabled }) {
+export default function TastePanel({ onSubmit, disabled, playlists }) {
   const [basedOn, setBasedOn] = useState("recent");
   const [playlistId, setPlaylistId] = useState("");
-  const [playlists, setPlaylists] = useState(null);
   const [vibeChoices, setVibeChoices] = useState({});
   const [vibeText, setVibeText] = useState("");
-
-  useEffect(() => {
-    fetchPlaylists()
-      .then(setPlaylists)
-      .catch(() => setPlaylists([]));
-  }, []);
 
   const toggleChoice = (key, option) =>
     setVibeChoices((choices) => ({ ...choices, [key]: choices[key] === option ? undefined : option }));

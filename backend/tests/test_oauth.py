@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs, urlparse
+
 import httpx
 import respx
 
@@ -11,6 +13,15 @@ def test_build_authorize_url_contains_client_id_and_state():
     assert settings.spotify_client_id in url
     assert "state=teststate" in url
     assert "redirect_uri=" in url
+
+
+def test_build_authorize_url_requests_playlist_write_and_recently_played_scopes():
+    scope = parse_qs(urlparse(build_authorize_url(state="s")).query)["scope"][0]
+
+    assert scope == (
+        "user-top-read user-library-read playlist-read-private "
+        "playlist-modify-private playlist-modify-public user-read-recently-played"
+    )
 
 
 @respx.mock

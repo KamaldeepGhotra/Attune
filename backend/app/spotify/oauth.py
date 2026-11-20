@@ -7,7 +7,10 @@ from app.config import settings
 
 SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
-SCOPES = "user-top-read user-library-read playlist-read-private"
+SCOPES = (
+    "user-top-read user-library-read playlist-read-private "
+    "playlist-modify-private playlist-modify-public user-read-recently-played"
+)
 
 
 def build_authorize_url(state: str | None = None) -> str:

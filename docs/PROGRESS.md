@@ -111,3 +111,26 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Verified live in the browser pane:** playlist "No Bogeys on Aux" + Energetic returned 9 new songs (Calvin Harris, Daft Punk, Travis Scott, Kendrick Lamar…), each with a reason tied to the playlist's artists and the vibe. The request had the correct query string and no duplicates.
   - **Known nuance:** Recent mode only excludes recent artists, not all-time ones.
   - **Next:** checkpoint 4, add results to a playlist or create a new one. Needs `playlist-modify-private` / `playlist-modify-public` scopes, so one re-login.
+- **2026-11-19:** **Checkpoint 4, step 1 built (previews + adding to playlists; not committed).**
+  - **Process.** Spec: `docs/superpowers/specs/2026-11-19-previews-playlists-and-library-ranking-design.md`. Plan: `docs/superpowers/plans/2026-11-19-previews-and-playlist-adding.md`. Executed inline with TDD, then one fresh-reviewer pass.
+  - **Previews.** Spotify no longer returns `preview_url`, so previews come from Deezer. Matching is by ISRC first, then a guarded text search: same artist, and the same title or the title plus a "(…)" version suffix. Measured coverage was 95% of 85 real songs, and 44 of 45 songs released in 2025–2026. Deezer preview links expire after about 12 minutes, so they are fetched when the user presses play.
+  - **Backend.**
+    - `GET /previews`.
+    - `POST /playlists` creates a private playlist.
+    - `POST /playlists/{id}/items`.
+    - A Spotify 403 returns `detail: "reconnect"`.
+    - `get_my_playlists` now paginates.
+    - New scopes: `playlist-modify-private playlist-modify-public user-read-recently-played`. Every user must log in once more.
+  - **Frontend.**
+    - `usePreviewPlayer` hook: one shared audio element, with a guard against clicks that overlap while a preview is loading.
+    - The album art is the play/pause button, with a progress bar.
+    - "Add to" picker, remembered in localStorage.
+    - Add button: Add / Adding… / ✓ Added.
+    - ⋯ menu: other playlists, "+ New playlist…", Open in Spotify.
+    - "Reconnect Spotify to add songs" banner.
+  - **Test infrastructure.** Node 26's built-in localStorage hides jsdom's, so `setupTests.js` installs an in-memory one.
+  - **Reviewer fixes.** Fixed: double-click adding a song twice, a preview that couldn't be stopped after a new search or logout, a silent playlist-create failure, and the title-prefix mismatch ("Lovely" matching "Love").
+  - **Deferred minors:** clicking a song again while it loads restarts the clip; Add buttons share the accessible name "Add".
+  - **Tests:** backend 83/83, frontend 43/43.
+  - **Verified live (old login):** previews play; the menu works; add/create return "reconnect" and the banner shows. **Not yet verified:** a real add or create after re-login.
+  - **Next:** step 2 of the spec. Library-aware ranking, "In your X playlist" labels, the "Only songs I don't have" toggle, and a first-visit question that sets it.

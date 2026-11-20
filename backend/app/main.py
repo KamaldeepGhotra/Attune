@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import Base, engine
-from app.routers import auth, me, playlists, recommendations
+from app.routers import auth, me, playlists, previews, recommendations
 
 
 @asynccontextmanager
@@ -25,6 +25,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(playlists.router)
+app.include_router(previews.router)
 app.include_router(recommendations.router)
 
 

@@ -23,13 +23,36 @@ def get_top_tracks(access_token: str, limit: int = 20, time_range: str = "medium
 
 
 def get_my_playlists(access_token: str) -> list[dict]:
-    response = httpx.get(
-        f"{SPOTIFY_API_BASE}/me/playlists",
+    headers = {"Authorization": f"Bearer {access_token}"}
+    response = httpx.get(f"{SPOTIFY_API_BASE}/me/playlists", headers=headers, params={"limit": 50})
+    response.raise_for_status()
+    page = response.json()
+    playlists = page["items"]
+    while page.get("next"):
+        response = httpx.get(page["next"], headers=headers)
+        response.raise_for_status()
+        page = response.json()
+        playlists.extend(page["items"])
+    return playlists
+
+
+def add_items_to_playlist(access_token: str, playlist_id: str, uris: list[str]) -> None:
+    response = httpx.post(
+        f"{SPOTIFY_API_BASE}/playlists/{playlist_id}/items",
         headers={"Authorization": f"Bearer {access_token}"},
-        params={"limit": 50},
+        json={"uris": uris},
     )
     response.raise_for_status()
-    return response.json()["items"]
+
+
+def create_playlist(access_token: str, name: str) -> dict:
+    response = httpx.post(
+        f"{SPOTIFY_API_BASE}/me/playlists",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"name": name, "public": False},
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def get_playlist_tracks(access_token: str, playlist_id: str, limit: int = 50) -> list[dict]:
