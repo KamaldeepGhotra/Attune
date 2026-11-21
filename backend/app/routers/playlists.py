@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.dependencies import call_with_fresh_token, get_current_user
+from app.engine.feed import record_feedback
 from app.models import User
-from app.spotify.client import add_items_to_playlist, create_playlist, get_my_playlists
+from app.spotify.client import add_items_to_playlist, create_playlist, find_track, get_my_playlists
 
 router = APIRouter(prefix="/playlists", tags=["playlists"])
 
@@ -18,7 +19,12 @@ class NewPlaylist(BaseModel):
 
 
 class NewItem(BaseModel):
-    uri: str
+    """A song to add: its Spotify URI, or (for feed songs without a known Spotify ID) its title and artist."""
+
+    uri: str | None = None
+    track_id: str | None = None
+    title: str | None = None
+    artist: str | None = None
 
 
 def _summary(playlist: dict) -> dict:
@@ -36,6 +42,8 @@ def _write_to_spotify(user: User, db: Session, spotify_call, *args):
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 403:
             raise HTTPException(status_code=403, detail="reconnect") from error
+        if error.response.status_code == 429:
+            raise HTTPException(status_code=503, detail="spotify_busy") from error
         raise
 
 
@@ -54,5 +62,15 @@ def new_playlist(body: NewPlaylist, user: User = Depends(get_current_user), db: 
 def add_item(
     playlist_id: str, body: NewItem, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
-    _write_to_spotify(user, db, add_items_to_playlist, playlist_id, [body.uri])
+    uri = body.uri
+    if not uri:
+        if not (body.title and body.artist):
+            raise HTTPException(status_code=422, detail="uri, or title and artist, are required")
+        # One Spotify search, only because the user chose this song.
+        track = _write_to_spotify(user, db, find_track, body.title, body.artist)
+        if track is None:
+            raise HTTPException(status_code=404, detail="not_on_spotify")
+        uri = track["uri"]
+    _write_to_spotify(user, db, add_items_to_playlist, playlist_id, [uri])
+    record_feedback(db, user.id, body.track_id or uri.rsplit(":", 1)[-1], "added", playlist_id)
     return {"status": "added"}

@@ -7,10 +7,16 @@ import respx
 from app.spotify.client import (
     add_items_to_playlist,
     create_playlist,
+    find_track,
     get_current_user_profile,
     get_my_playlists,
+    get_playlist_name,
     get_playlist_tracks,
+    get_recently_played_tracks,
+    get_saved_tracks,
+    get_top_artists,
     get_top_tracks,
+    library_contains,
     search_tracks,
 )
 
@@ -150,3 +156,90 @@ def test_create_playlist_posts_private_playlist():
 
     assert json.loads(route.calls.last.request.content) == {"name": "Late Night", "public": False}
     assert playlist == created
+
+
+@respx.mock
+def test_get_top_artists_returns_items():
+    route = respx.get("https://api.spotify.com/v1/me/top/artists").mock(
+        return_value=httpx.Response(200, json={"items": [{"id": "a1", "name": "Zach Bryan"}]})
+    )
+
+    artists = get_top_artists("fake-token", time_range="short_term", limit=10)
+
+    assert artists == [{"id": "a1", "name": "Zach Bryan"}]
+    assert route.calls.last.request.url.params["time_range"] == "short_term"
+
+
+@respx.mock
+def test_get_recently_played_unwraps_tracks():
+    respx.get("https://api.spotify.com/v1/me/player/recently-played").mock(
+        return_value=httpx.Response(200, json={"items": [{"track": {"id": "t1"}, "played_at": "x"}]})
+    )
+
+    assert get_recently_played_tracks("fake-token") == [{"id": "t1"}]
+
+
+@respx.mock
+def test_library_contains_batches_and_preserves_order():
+    def respond(request):
+        uris = request.url.params["uris"].split(",")
+        return httpx.Response(200, json=[uri.endswith("0") for uri in uris])
+
+    route = respx.get("https://api.spotify.com/v1/me/library/contains").mock(side_effect=respond)
+    ids = [f"t{i}" for i in range(41)]
+
+    result = library_contains("fake-token", ids)
+
+    assert route.call_count == 2
+    assert result == [track_id.endswith("0") for track_id in ids]
+    assert route.calls[0].request.url.params["uris"].startswith("spotify:track:t0,")
+
+
+def _search_result(name: str, artist: str) -> dict:
+    return {"tracks": {"items": [{"id": "x", "name": name, "artists": [{"name": artist}]}]}}
+
+
+@respx.mock
+def test_find_track_accepts_matching_artist_and_title():
+    route = respx.get("https://api.spotify.com/v1/search").mock(
+        return_value=httpx.Response(200, json=_search_result("Indigo (feat. Avery Anna)", "Sam Barber"))
+    )
+
+    track = find_track("fake-token", "Indigo", "sam barber")
+
+    assert track["id"] == "x"
+    assert route.calls.last.request.url.params["q"] == 'track:"Indigo" artist:"sam barber"'
+
+
+@respx.mock
+def test_find_track_rejects_other_artist():
+    respx.get("https://api.spotify.com/v1/search").mock(
+        return_value=httpx.Response(200, json=_search_result("Indigo", "Karaoke Stars"))
+    )
+
+    assert find_track("fake-token", "Indigo", "Sam Barber") is None
+
+
+@respx.mock
+def test_find_track_rejects_different_title_with_same_prefix():
+    respx.get("https://api.spotify.com/v1/search").mock(
+        return_value=httpx.Response(200, json=_search_result("Lovely", "Sam Barber"))
+    )
+
+    assert find_track("fake-token", "Love", "Sam Barber") is None
+
+
+@respx.mock
+def test_get_saved_tracks_unwraps_tracks():
+    respx.get("https://api.spotify.com/v1/me/tracks").mock(
+        return_value=httpx.Response(200, json={"items": [{"track": {"id": "t1"}, "added_at": "x"}]})
+    )
+
+    assert get_saved_tracks("fake-token") == [{"id": "t1"}]
+
+
+@respx.mock
+def test_get_playlist_name_returns_name():
+    respx.get("https://api.spotify.com/v1/playlists/p1").mock(return_value=httpx.Response(200, json={"name": "Gym"}))
+
+    assert get_playlist_name("fake-token", "p1") == "Gym"

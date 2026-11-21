@@ -12,7 +12,7 @@ async function request(path, options = {}) {
   if (!response.ok) {
     throw new ApiError(response.status);
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 export function getLoginUrl() {
@@ -23,9 +23,22 @@ export function fetchMe() {
   return request("/me");
 }
 
-export function fetchRecommendations(query = {}) {
+export function fetchFeed(query = {}) {
   const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value));
-  return request(`/recommendations?${params}`);
+  return request(`/feed?${params}`);
+}
+
+export function sendFeedback(track, action, playlistId) {
+  return request("/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      track_id: track.id,
+      action,
+      playlist_id: playlistId || null,
+      artist_name: track.artists?.[0]?.name ?? null,
+    }),
+  });
 }
 
 export function fetchPlaylists() {
@@ -46,8 +59,12 @@ function postJson(path, body) {
   });
 }
 
-export function addToPlaylist(playlistId, uri) {
-  return postJson(`/playlists/${encodeURIComponent(playlistId)}/items`, { uri });
+// Songs from the feed may not have a Spotify ID yet; the server then finds the song on Spotify by title and artist.
+export function addToPlaylist(playlistId, track) {
+  const body = track.uri
+    ? { uri: track.uri }
+    : { track_id: track.id, title: track.name, artist: track.artists?.[0]?.name ?? "" };
+  return postJson(`/playlists/${encodeURIComponent(playlistId)}/items`, body);
 }
 
 export function createPlaylist(name) {

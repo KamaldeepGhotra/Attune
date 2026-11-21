@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -20,3 +20,68 @@ class User(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Artist(Base):
+    """A Deezer artist, shared by all users. Caches fan counts and "fans also like" links."""
+
+    __tablename__ = "artists"
+
+    deezer_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String)
+    name_key: Mapped[str] = mapped_column(String, index=True)
+    nb_fan: Mapped[int] = mapped_column(Integer, default=0)
+    related_ids: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    related_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ArtistName(Base):
+    """Which Deezer artist a name resolved to when searched. Kept apart from `artists`, which also holds every
+    artist seen in a "fans also like" list, so a same-named small artist can never stand in for the real one."""
+
+    __tablename__ = "artist_names"
+
+    name_key: Mapped[str] = mapped_column(String, primary_key=True)
+    deezer_id: Mapped[int] = mapped_column(BigInteger)
+
+
+class Song(Base):
+    """A Spotify song with Deezer details and ReccoBeats sound data, shared by all users."""
+
+    __tablename__ = "songs"
+
+    spotify_id: Mapped[str] = mapped_column(String, primary_key=True)
+    deezer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    isrc: Mapped[str | None] = mapped_column(String, nullable=True)
+    name: Mapped[str] = mapped_column(String)
+    artists: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    deezer_artist_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    spotify_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    uri: Mapped[str | None] = mapped_column(String, nullable=True)
+    explicit: Mapped[bool] = mapped_column(Boolean, default=False)
+    deezer_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    energy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    valence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    danceability: Mapped[float | None] = mapped_column(Float, nullable=True)
+    acousticness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tempo: Mapped[float | None] = mapped_column(Float, nullable=True)
+    instrumentalness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speechiness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    features_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UserSong(Base):
+    """One row per song shown to a user: never show it again, and record what they did with it."""
+
+    __tablename__ = "user_songs"
+    __table_args__ = (UniqueConstraint("user_id", "spotify_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    spotify_id: Mapped[str] = mapped_column(String)
+    shown_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    feedback: Mapped[str | None] = mapped_column(String, nullable=True)
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)

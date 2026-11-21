@@ -134,3 +134,45 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Tests:** backend 83/83, frontend 43/43.
   - **Verified live (old login):** previews play; the menu works; add/create return "reconnect" and the banner shows. **Not yet verified:** a real add or create after re-login.
   - **Next:** step 2 of the spec. Library-aware ranking, "In your X playlist" labels, the "Only songs I don't have" toggle, and a first-visit question that sets it.
+- **2026-11-20: Discovery engine and redesign, phase 1 built (not committed).**
+  - **Why.** The user found the suggestions too mainstream and repetitive (the same songs every refresh). They also found the two-input UI confusing.
+  - **Process.** Brainstormed into the spec `docs/superpowers/specs/2026-11-20-discovery-engine-and-redesign-design.md`, which supersedes step 2 of the 11-19 spec. Plan: `docs/superpowers/plans/2026-11-20-discovery-engine-phase1.md`. Executed inline with TDD, then one fresh-reviewer pass.
+  - **Engine.** Walks Deezer's free "fans also like" graph out from the user's artists, round-robin across their top artists, so a mixed taste stays mixed.
+    - Fame rules depend on the Discovery level (Familiar / Mix / Hidden gems).
+    - Skips each artist's biggest hits (2 at Mix, 3 at Hidden gems).
+    - Maps songs to Spotify with a strict title and artist match.
+    - Drops anything already shown (`user_songs`) or saved (`/me/library/contains`).
+    - Ranks by 0.6 × artist score + 0.4 × sound fit, using ReccoBeats' free energy, valence and tempo data. Spotify no longer provides audio features or popularity.
+  - **Reserve.** An in-memory reserve per user and feed, refilled by a background thread (hop 2), makes later pages and replacements instant.
+  - **Gemini** is used only to turn a typed vibe into starting artists and a target sound.
+  - **Caches.** New Postgres tables `artists`, `songs` and `user_songs` (created by `create_all`). Writes use `INSERT … ON CONFLICT`.
+  - **UI.**
+    - Tabs: For You · Grow a playlist · Find a vibe.
+    - An endless feed. Add or ✕ ("Not for me") swaps in a new song, and ✕ also down-weights that artist.
+    - Sound tags and a graph-based "why" line on every row.
+    - A bottom player bar with Next.
+    - Old Dashboard, TastePanel, Header and TrackRow removed.
+  - **Live results (cold cache):**
+    - First page 5.7 s (target ~5 s); later pages 0.004–0.014 s; 50 songs across 5 pages with no repeats.
+    - The test account got artists like Josh Meloy, Waylon Wyatt, Eddie Flint, Mt. Joy, Sukha and Jonah Kagen.
+    - "Late night drive through the city" gave Digitalism, Plaid, Scratch Massive and Floating Points.
+  - **Bugs found live:**
+    - Deezer song IDs overflow 32-bit columns, so they're now BigInteger.
+    - Duplicate-artist inserts crashed the refill. The SQLite tests missed it because they autoflush, so the tests now use `autoflush=False` like the app.
+  - **Tests:** backend 132/132, frontend 56/56.
+  - **Next phases** (per the spec):
+    - Phase 2: library sync and taste learning (exclude every library song, playlist sound profiles).
+    - Phase 3: a per-user `HistGradientBoostingClassifier` ranking model.
+- **2026-11-20 (cont.): Spotify rate-limit incident and fix (not committed).**
+  - **What happened.** While testing, the feed's per-song Spotify searches (about 25 per page, about 60 per background refill) got the app's Spotify search blocked for about 16 hours (`Retry-After` 58,398 s). Other Spotify endpoints kept working. A 429 also showed up as "end of new songs", which was misleading.
+  - **Fix.**
+    - Feed songs are now built from Deezer data (title, artist, art, ISRC).
+    - Spotify IDs and sound data come from ReccoBeats by ISRC (`lookup_by_isrc`), so no Spotify search runs.
+    - Spotify search runs only when the user presses Add on a song ReccoBeats couldn't map. Unmapped songs have ids like `dz:<deezer id>`, and Open in Spotify links to a Spotify search.
+    - A 429 becomes 503 `spotify_busy`, shown as "Spotify is limiting requests right now".
+    - Background refills get their own Deezer budget (15/5 s), so the page on screen never waits behind them.
+    - A vibe description must be at least 3 characters, after a 1.2 s typing pause.
+    - A test fails if building a feed ever calls Spotify search.
+    - Standing rule saved: check each API's rate limit and count requests per user action before designing fan-outs. The spec now has a "Request budget" section.
+  - **Live, with search still blocked:** For You 3.9 s; Grow a playlist about 7 s; Find a vibe about 15 s, because the Gemini free tier alone varied from 2.3 to 58 s in tests.
+  - **Tests:** backend 151/151, frontend 63/63.

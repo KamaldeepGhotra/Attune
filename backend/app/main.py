@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import Base, engine
-from app.routers import auth, me, playlists, previews, recommendations
+from app.routers import auth, feed, me, playlists, previews
 
 
 @asynccontextmanager
@@ -23,10 +23,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth.router)
+app.include_router(feed.router)
 app.include_router(me.router)
 app.include_router(playlists.router)
 app.include_router(previews.router)
-app.include_router(recommendations.router)
 
 
 @app.get("/health")

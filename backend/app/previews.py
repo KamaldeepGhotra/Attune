@@ -2,26 +2,12 @@ import logging
 
 import httpx
 
+from app.matching import base_title, is_same_song
+
 logger = logging.getLogger(__name__)
 
 DEEZER_API_BASE = "https://api.deezer.com"
 TIMEOUT_SECONDS = 5
-
-
-def _base_title(title: str) -> str:
-    # "Song (feat. X)" and "Song - Radio Edit" are the same song for matching purposes.
-    title = title.lower()
-    for marker in (" (feat", " (with", " - "):
-        title = title.split(marker)[0]
-    return title.strip()
-
-
-def _is_same_song(candidate_title: str, wanted_title: str) -> bool:
-    # "Stubborn Love (Live ...)" is the same song as "Stubborn Love"; "Lovely" is not the same song as "Love".
-    if not candidate_title.startswith(wanted_title):
-        return False
-    rest = candidate_title[len(wanted_title):]
-    return rest == "" or rest.startswith((" (", " ["))
 
 
 def _get_json(path: str, params: dict | None = None) -> dict:
@@ -41,11 +27,11 @@ def find_preview_url(isrc: str | None, title: str, artist: str) -> str | None:
         if preview:
             return preview
 
-    wanted_title = _base_title(title)
+    wanted_title = base_title(title)
     hits = _get_json("/search", params={"q": f"{title} {artist}", "limit": 5}).get("data", [])
     for hit in hits:
         # Only accept the same artist, so covers and karaoke versions never play instead.
         same_artist = hit.get("artist", {}).get("name", "").lower() == artist.lower()
-        if same_artist and _is_same_song(_base_title(hit.get("title", "")), wanted_title) and hit.get("preview"):
+        if same_artist and is_same_song(base_title(hit.get("title", "")), wanted_title) and hit.get("preview"):
             return hit["preview"]
     return None

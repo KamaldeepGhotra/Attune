@@ -1,8 +1,16 @@
-from sqlalchemy import create_engine
+import pytest
+from sqlalchemy import BigInteger, create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app.models import User
+from app.models import Artist, Song, User, UserSong
+
+
+def _session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine)()
 
 
 def test_create_and_query_user():
@@ -24,3 +32,46 @@ def test_create_and_query_user():
     assert fetched.is_demo is True
     assert fetched.access_token == "token"
     assert fetched.connected_at is not None
+
+
+def test_artist_round_trip_with_related_ids():
+    session = _session()
+    session.add(Artist(deezer_id=7, name="Sam Barber", name_key="sam barber", nb_fan=12676, related_ids=[1, 2]))
+    session.commit()
+
+    artist = session.get(Artist, 7)
+
+    assert artist.related_ids == [1, 2]
+    assert artist.fetched_at is not None
+
+
+def test_song_features_are_optional():
+    session = _session()
+    session.add(Song(spotify_id="s1", name="Indigo", artists=[{"name": "Sam Barber", "id": "a1"}]))
+    session.commit()
+
+    song = session.get(Song, "s1")
+
+    assert song.energy is None
+    assert song.features_checked_at is None
+    assert song.artists == [{"name": "Sam Barber", "id": "a1"}]
+
+
+def test_user_song_is_unique_per_user_and_song():
+    session = _session()
+    user = User(spotify_user_id="u1", access_token="a", refresh_token="r")
+    session.add(user)
+    session.commit()
+    session.add(UserSong(user_id=user.id, spotify_id="s1"))
+    session.commit()
+
+    session.add(UserSong(user_id=user.id, spotify_id="s1"))
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_deezer_ids_use_64_bit_columns():
+    # Deezer song IDs pass 3,900,000,000, beyond a 32-bit INTEGER in Postgres (SQLite doesn't enforce it).
+    assert isinstance(Artist.__table__.c.deezer_id.type, BigInteger)
+    assert isinstance(Song.__table__.c.deezer_id.type, BigInteger)
+    assert isinstance(Song.__table__.c.deezer_artist_id.type, BigInteger)

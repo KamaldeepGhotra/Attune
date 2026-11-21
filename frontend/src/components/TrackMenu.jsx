@@ -30,7 +30,9 @@ export default function TrackMenu({ track, playlists, excludeId, isAdded, isPend
   }, [open]);
 
   const otherPlaylists = (playlists ?? []).filter((playlist) => playlist.id !== excludeId);
-  const spotifyUrl = track.external_urls?.spotify;
+  // Songs without a known Spotify ID open a Spotify search instead (a link, so it costs no API calls).
+  const searchTerms = [track.name, track.artists?.[0]?.name].filter(Boolean).join(" ");
+  const spotifyUrl = track.external_urls?.spotify || `https://open.spotify.com/search/${encodeURIComponent(searchTerms)}`;
 
   return (
     <div ref={containerRef} className="relative flex-shrink-0">

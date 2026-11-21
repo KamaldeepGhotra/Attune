@@ -1,1 +1,13 @@
 @import "tailwindcss";
+
+/* New songs (including replacements) ease into the list instead of popping in. */
+@keyframes fadein {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

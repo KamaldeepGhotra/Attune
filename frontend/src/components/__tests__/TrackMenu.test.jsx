@@ -72,4 +72,23 @@ describe("TrackMenu", () => {
     expect(onCreate).toHaveBeenCalledWith("Late Night");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
+
+  it("opens a Spotify search when the song's Spotify ID isn't known yet", () => {
+    render(
+      <TrackMenu
+        track={{ id: "dz:99", name: "Indigo", artists: [{ name: "Sam Barber" }], external_urls: {} }}
+        playlists={PLAYLISTS}
+        excludeId="p1"
+        isAdded={() => false}
+        onAdd={vi.fn()}
+        onCreate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More options for Indigo" }));
+
+    expect(screen.getByRole("menuitem", { name: "Open in Spotify" })).toHaveAttribute(
+      "href",
+      "https://open.spotify.com/search/Indigo%20Sam%20Barber",
+    );
+  });
 });

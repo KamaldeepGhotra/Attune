@@ -30,13 +30,8 @@ def raise_if_spotify_session_expired(error: httpx.HTTPStatusError) -> None:
         raise HTTPException(status_code=401, detail="Spotify session expired") from error
 
 
-def call_with_fresh_token(user: User, db: Session, spotify_call, *args, **kwargs):
-    try:
-        return spotify_call(user.access_token, *args, **kwargs)
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code != 401:
-            raise
-
+def refresh_user_token(user: User, db: Session) -> None:
+    """Swap an expired Spotify access token for a new one and save it."""
     try:
         tokens = refresh_access_token(user.refresh_token)
     except httpx.HTTPStatusError as error:
@@ -45,6 +40,16 @@ def call_with_fresh_token(user: User, db: Session, spotify_call, *args, **kwargs
     user.access_token = tokens["access_token"]
     user.refresh_token = tokens.get("refresh_token") or user.refresh_token
     db.commit()
+
+
+def call_with_fresh_token(user: User, db: Session, spotify_call, *args, **kwargs):
+    try:
+        return spotify_call(user.access_token, *args, **kwargs)
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 401:
+            raise
+
+    refresh_user_token(user, db)
 
     try:
         return spotify_call(user.access_token, *args, **kwargs)
