@@ -176,3 +176,24 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
     - Standing rule saved: check each API's rate limit and count requests per user action before designing fan-outs. The spec now has a "Request budget" section.
   - **Live, with search still blocked:** For You 3.9 s; Grow a playlist about 7 s; Find a vibe about 15 s, because the Gemini free tier alone varied from 2.3 to 58 s in tests.
   - **Tests:** backend 151/151, frontend 63/63.
+- **2026-11-21: DIRECTION CHANGE: "taste-first" engine (next session starts here).**
+  - **What the user said.** They didn't enjoy the phase 1 recommendations in any tab. "Everything misses in the same way." Asking Find a vibe for "lowkey Drake songs" returned no Drake.
+  - **Root cause.** The engine ranked songs by artist-graph proximity, which is what the data made easy, not by the user's taste. A hard rule also excluded every artist the user already listens to.
+  - **Spike** (throwaway script, not in the repo). It ranked candidates by how closely they sound like the user's own library:
+    - Library: 2,058 songs from Liked Songs and owned playlists, read through non-search Spotify endpoints. ReccoBeats had sound data for 1,577 of them, in about 45 s.
+    - Candidates: unsaved songs from the user's top and most-saved artists (Deezer `/artist/top`), plus related new artists.
+    - Each candidate was mapped through Deezer `track_details` (ISRC) and ReccoBeats `lookup_by_isrc`, then scored as 1 − mean distance to its 10 nearest library songs. The vector was energy, valence, danceability, acousticness, tempo/200, speechiness and instrumentalness.
+    - **The user judged the result "definitely better than what we had before".**
+    - Known spike flaw: new artists all came from Zach Bryan's neighbourhood. The real build must use `pick_balanced` across seeds.
+  - **Agreed principles** (user: "think about it from the user perspective"):
+    1. **Success means "songs I'd add".** Adds and ✕ are the scorecard. Every engine change gets a 20-song test list that the user rates before it ships.
+    2. **The library is the core signal from day one.** Sync it at login (about 45 s). Meanwhile, serve an instant first page from top artists' unsaved songs.
+    3. **Discovery means new songs, not only new artists.** Known artists' unsaved songs are a main source. The Discovery switch sets the known/new mix (Familiar mostly known, Hidden gems mostly new). Artists the user names in a vibe are included.
+    4. **Rank by sound similarity to what the user keeps.** Grow a playlist uses that playlist's own songs as the reference. Adds and ✕ refine the ranking; the trained model comes later, on top.
+    5. **The "why" line speaks in the user's terms:** "Sounds like Heading South (saved)", "New from Shubh, who you play a lot".
+    6. **Keep the existing UX:** tabs, endless feed, previews, replacement, honest errors, request budget. This is an engine change, not a redesign.
+  - **Next:**
+    1. Write the taste-first spec, superseding the ranking parts of the 2026-11-20 spec.
+    2. Plan checkpoint A: library sync plus taste ranking plus known-artist songs. Then a 20-song test.
+    3. Checkpoint B: learning from Adds and ✕ plus the trained model.
+    - Follow the request-budget rule. Never use Spotify search in feeds.
