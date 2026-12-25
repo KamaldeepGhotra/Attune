@@ -75,3 +75,26 @@ def test_deezer_ids_use_64_bit_columns():
     assert isinstance(Artist.__table__.c.deezer_id.type, BigInteger)
     assert isinstance(Song.__table__.c.deezer_id.type, BigInteger)
     assert isinstance(Song.__table__.c.deezer_artist_id.type, BigInteger)
+
+
+def test_library_song_is_unique_per_user_song_and_source(test_db_session):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models import LibrarySong, LibrarySync, User
+
+    user = User(spotify_user_id="lib-user")
+    test_db_session.add(user)
+    test_db_session.commit()
+    test_db_session.add_all(
+        [
+            LibrarySong(user_id=user.id, spotify_id="s1", source="liked"),
+            LibrarySong(user_id=user.id, spotify_id="s1", source="playlist-1"),
+            LibrarySync(user_id=user.id, status="running"),
+        ]
+    )
+    test_db_session.commit()
+
+    test_db_session.add(LibrarySong(user_id=user.id, spotify_id="s1", source="liked"))
+    with pytest.raises(IntegrityError):
+        test_db_session.commit()

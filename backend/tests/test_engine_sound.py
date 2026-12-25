@@ -1,17 +1,6 @@
 from app.engine import sound
 
 
-def test_average_ignores_missing_values():
-    result = sound.average([{"energy": 0.2, "tempo": 100}, {"energy": 0.4, "tempo": None}])
-
-    assert abs(result["energy"] - 0.3) < 1e-9
-    assert result["tempo"] == 100
-
-
-def test_average_of_nothing_is_none():
-    assert sound.average([]) is None
-
-
 def test_fit_is_neutral_without_features():
     assert sound.fit(None, {"energy": 0.5}) == 0.5
     assert sound.fit({"energy": 0.5}, None) == 0.5

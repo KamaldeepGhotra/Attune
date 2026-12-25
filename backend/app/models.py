@@ -85,3 +85,29 @@ class UserSong(Base):
     feedback: Mapped[str | None] = mapped_column(String, nullable=True)
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class LibrarySong(Base):
+    """A song the user keeps: in Liked Songs ("liked") or in a playlist they own (the playlist's ID)."""
+
+    __tablename__ = "library_songs"
+    __table_args__ = (UniqueConstraint("user_id", "spotify_id", "source"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    spotify_id: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)
+
+
+class LibrarySync(Base):
+    """The state of the user's latest library sync."""
+
+    __tablename__ = "library_syncs"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, autoincrement=False)
+    status: Mapped[str] = mapped_column(String)  # running, done or failed
+    songs: Mapped[int] = mapped_column(Integer, default=0)
+    # When a sync last succeeded. The library rows from it stay in use while a newer sync runs or fails.
+    last_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

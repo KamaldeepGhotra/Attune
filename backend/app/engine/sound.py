@@ -22,15 +22,6 @@ CHIP_TARGETS: dict[str, dict] = {
 }
 
 
-def average(features: list[dict]) -> dict | None:
-    totals: dict[str, list[float]] = {}
-    for song in features:
-        for key in SOUND_KEYS:
-            if song.get(key) is not None:
-                totals.setdefault(key, []).append(song[key])
-    return {key: sum(values) / len(values) for key, values in totals.items()} or None
-
-
 def merge(*targets: dict | None) -> dict | None:
     present = [target for target in targets if target]
     if not present:

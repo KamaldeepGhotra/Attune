@@ -197,3 +197,23 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
     2. Plan checkpoint A: library sync plus taste ranking plus known-artist songs. Then a 20-song test.
     3. Checkpoint B: learning from Adds and ✕ plus the trained model.
     - Follow the request-budget rule. Never use Spotify search in feeds.
+- **2026-11-21 (cont.): Taste-first engine, checkpoint A built (not committed).**
+  - **Process.** Spec: `docs/superpowers/specs/2026-11-21-taste-first-engine-design.md` (supersedes the ranking and candidate parts of the 11-20 spec). Plan: `docs/superpowers/plans/2026-11-21-taste-first-checkpoint-a.md`. Built inline with TDD.
+  - **Library sync** (`engine/library.py`). It reads Liked Songs and every owned playlist into the new `library_songs` table and fills in sound data. New `library_syncs` table. It runs in the background at login, and again when a feed request finds it missing, over 24 h old, or failed over 1 h ago.
+    - Spotify calls run one at a time, 0.2 s apart; a 429 marks the sync failed.
+    - A failed re-sync keeps the previous library (`last_done_at`).
+    - `GET /library/status`.
+  - **Taste score** (`engine/taste.py`): 1 − mean distance to the 10 nearest library songs, over 7 sound qualities. Before the sync finishes, the reference is the user's top 50 + 20 songs. Grow a playlist uses the playlist's own songs.
+  - **Two sources:**
+    - **Direct:** unsaved songs by artists the user likes (current top artists and most-saved artists, taking turns).
+    - **Graph:** new artists, as before. "Known" artists now also include library artists with 2 or more saved songs.
+    - The Discovery level sets the mix: Familiar 80/20, Mix 50/50, Hidden gems 20/80.
+    - Library songs are dropped by ID and by title + artist; the title check runs before any Deezer lookup is spent.
+    - Find a vibe puts the artists Gemini names first, so "lowkey Drake" can return Drake.
+  - **New "why" lines:** "More from Zach Bryan, who you play a lot", "More from Future · 43 of their songs are saved", "With J. Cole, …" (featured), "Sounds like Heading South (saved)". Tracks gain `source`.
+  - **Live, real account:** sync took 54 s for 2,058 songs (1,577 with sound data, 30 owned playlists). Cold build 2.6–3.3 s; refill build about 9 s. No Spotify search.
+  - **Found live and fixed:** the first test list was all rap in the direct source. The library is years of rap, while current top artists are mixed. Combined weighting let the library drown out current taste, so the two lists now take turns.
+  - **Open observation for the user's rating:** at Mix, graph songs include famous hits by big new-to-you artists (JAY-Z "Run This Town", DJ Khaled "All I Do Is Win"). The taste score outweighs the fame penalty, since fame only feeds the 20% graph term.
+  - **Tests:** backend 187/187, frontend 63/63. The Docker backend was not rebuilt; the app still runs the old engine until `docker compose up --build backend`.
+  - **The user rated the 20-song test list "looks good"** and kept the famous hits in the graph source as they are.
+  - **Next:** the user commits. Then checkpoint B: the status line, learning from Adds and ✕, and the trained model.

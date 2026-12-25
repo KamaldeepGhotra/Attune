@@ -1,3 +1,5 @@
+import time
+
 import httpx
 
 from app.matching import base_title, is_same_song
@@ -144,3 +146,33 @@ def get_playlist_name(access_token: str, playlist_id: str) -> str:
     )
     response.raise_for_status()
     return response.json()["name"]
+
+
+def _is_track(item: dict | None, entry: dict) -> bool:
+    return bool(item) and not entry.get("is_local") and item.get("type") == "track"
+
+
+def _all_pages(access_token: str, url: str, item_key: str, pause: float) -> list[dict]:
+    """Every song across all pages of a list, one request at a time (pause seconds apart)."""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    tracks: list[dict] = []
+    params: dict | None = {"limit": 50}
+    while url:
+        response = httpx.get(url, headers=headers, params=params)
+        response.raise_for_status()
+        page = response.json()
+        tracks.extend(entry[item_key] for entry in page["items"] if _is_track(entry.get(item_key), entry))
+        url, params = page.get("next"), None
+        if url and pause:
+            time.sleep(pause)
+    return tracks
+
+
+def get_all_saved_tracks(access_token: str, pause: float = 0.0) -> list[dict]:
+    """The user's whole Liked Songs list."""
+    return _all_pages(access_token, f"{SPOTIFY_API_BASE}/me/tracks", "track", pause)
+
+
+def get_all_playlist_tracks(access_token: str, playlist_id: str, pause: float = 0.0) -> list[dict]:
+    """Every song in a playlist the user owns."""
+    return _all_pages(access_token, f"{SPOTIFY_API_BASE}/playlists/{playlist_id}/items", "item", pause)

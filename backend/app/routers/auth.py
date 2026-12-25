@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app.engine import library
 from app.models import User
 from app.sessions import SESSION_COOKIE_NAME, create_session_token
 from app.spotify.client import get_current_user_profile
@@ -34,6 +35,7 @@ def callback(code: str, db: Session = Depends(get_db)) -> RedirectResponse:
         user.access_token = tokens["access_token"]
         user.refresh_token = tokens.get("refresh_token", user.refresh_token)
     db.commit()
+    library.start_if_stale(db, user.id)  # in the background; the first feed page never waits for it
 
     redirect_response = RedirectResponse(settings.frontend_url)
     session_token = create_session_token(profile["id"])

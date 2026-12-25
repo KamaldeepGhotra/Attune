@@ -243,3 +243,40 @@ def test_get_playlist_name_returns_name():
     respx.get("https://api.spotify.com/v1/playlists/p1").mock(return_value=httpx.Response(200, json={"name": "Gym"}))
 
     assert get_playlist_name("fake-token", "p1") == "Gym"
+
+
+@respx.mock
+def test_get_all_saved_tracks_follows_next_pages():
+    from app.spotify.client import get_all_saved_tracks
+
+    second = "https://api.spotify.com/v1/me/tracks?offset=50&limit=50"
+    respx.get(second).mock(return_value=httpx.Response(200, json={"items": [{"track": {"id": "t2", "type": "track"}}], "next": None}))
+    respx.get("https://api.spotify.com/v1/me/tracks").mock(
+        return_value=httpx.Response(200, json={"items": [{"track": {"id": "t1", "type": "track"}}, {"track": None}], "next": second})
+    )
+
+    assert [track["id"] for track in get_all_saved_tracks("token")] == ["t1", "t2"]
+
+
+@respx.mock
+def test_get_all_playlist_tracks_follows_next_and_skips_local_and_non_tracks():
+    from app.spotify.client import get_all_playlist_tracks
+
+    second = "https://api.spotify.com/v1/playlists/p1/items?offset=50&limit=50"
+    respx.get(second).mock(return_value=httpx.Response(200, json={"items": [{"item": {"id": "t3", "type": "track"}}], "next": None}))
+    respx.get("https://api.spotify.com/v1/playlists/p1/items").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    {"item": {"id": "t1", "type": "track"}},
+                    {"item": {"id": "local", "type": "track"}, "is_local": True},
+                    {"item": {"id": "ep", "type": "episode"}},
+                    {"item": None},
+                ],
+                "next": second,
+            },
+        )
+    )
+
+    assert [track["id"] for track in get_all_playlist_tracks("token", "p1")] == ["t1", "t3"]

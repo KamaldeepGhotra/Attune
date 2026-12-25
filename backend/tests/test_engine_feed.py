@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.engine import feed
+from app.engine import feed, library
 from app.engine.feed import FeedParams, next_tracks
 from app.llm.client import VibeReading
 from app.models import User, UserSong
@@ -18,7 +18,7 @@ RELATED = {
     2: [{"id": 10, "name": "Sam Barber", "nb_fan": 12_676}, {"id": 13, "name": "Dom Ellis", "nb_fan": 258}],
     3: [{"id": 14, "name": "Karan Aujla", "nb_fan": 50_000}],
 }
-NAMES = {10: "Sam Barber", 11: "Wyatt Flores", 12: "Big Star", 13: "Dom Ellis", 14: "Karan Aujla"}
+NAMES = {1: "Zach Bryan", 2: "Noah Kahan", 3: "Diljit Dosanjh", 10: "Sam Barber", 11: "Wyatt Flores", 12: "Big Star", 13: "Dom Ellis", 14: "Karan Aujla"}
 FEATURES = {"energy": 0.6, "valence": 0.7, "danceability": 0.5, "acousticness": 0.3, "tempo": 120.0, "instrumentalness": 0.0, "speechiness": 0.05}
 
 
@@ -62,6 +62,7 @@ def _forbidden_search(*args, **kwargs):
 def fake_world():
     feed.set_executor(SyncExecutor())
     feed.clear_memory()
+    library.clear_memory()
     patches = {
         "app.engine.seeds.get_top_artists": lambda token, time_range, limit: [
             {"name": "Zach Bryan"},
@@ -80,6 +81,7 @@ def fake_world():
         "app.engine.feed.library_contains": lambda token, ids: [False] * len(ids),
         "app.engine.store.get_audio_features": lambda ids: {spotify_id: FEATURES for spotify_id in ids},
         "app.engine.feed._start_refill": lambda user_id, params: None,
+        "app.engine.library._spawn": lambda user_id: None,
     }
     with ExitStack() as stack:
         mocks = {target: stack.enter_context(patch(target, side_effect=fn)) for target, fn in patches.items()}
@@ -105,9 +107,12 @@ def test_next_tracks_returns_unseen_tracks_with_reason_sound_and_tags(user, test
     assert result.tracks
     assert not result.exhausted
     first = result.tracks[0]
-    assert first["reason"].startswith("Fans of ")
+    assert first["source"] == "direct"
+    assert first["reason"] == "More from Zach Bryan, who you play a lot"
     assert first["sound"]["energy"] == 0.6
     assert first["tags"] == ["Upbeat", "120 BPM"]
+    graph = next(track for track in result.tracks if track["source"] == "graph")
+    assert graph["reason"].startswith("Fans of ")  # no taste reference yet: the top-songs mock is empty
     assert test_db_session.query(UserSong).filter_by(user_id=user.id).count() == len(result.tracks)
 
 
@@ -120,11 +125,13 @@ def test_next_tracks_never_repeats_a_shown_song(user, test_db_session):
     assert not set(_ids(first)) & set(_ids(second))
 
 
-def test_next_tracks_excludes_the_users_own_artists(user, test_db_session):
+def test_graph_songs_never_come_from_the_users_own_artists(user, test_db_session):
     result = next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=20)
 
-    artists = {track["artists"][0]["name"] for track in result.tracks}
-    assert not artists & {"Zach Bryan", "Noah Kahan", "Olivia Dean"}
+    graph_artists = {track["artists"][0]["name"] for track in result.tracks if track["source"] == "graph"}
+    direct_artists = {track["artists"][0]["name"] for track in result.tracks if track["source"] == "direct"}
+    assert graph_artists and not graph_artists & {"Zach Bryan", "Noah Kahan", "Olivia Dean"}
+    assert direct_artists <= {"Zach Bryan", "Noah Kahan", "Olivia Dean"}
 
 
 def test_next_tracks_skips_each_artists_top_hits_at_mix(user, test_db_session):
@@ -185,8 +192,9 @@ def test_playlist_tab_uses_playlist_artists_and_fit_reason(user, test_db_session
     ):
         result = next_tracks(user, test_db_session, FeedParams(tab="playlist", playlist_id="pl1"), limit=10)
 
-    assert result.tracks
-    assert result.tracks[0]["reason"] == "Fits Gym: upbeat"
+    assert result.tracks[0]["reason"] == "More from Zach Bryan, who's in Gym"
+    graph = next(track for track in result.tracks if track["source"] == "graph")
+    assert graph["reason"] in {"Sounds like Heading South in Gym", "Sounds like Stick Season in Gym"}
 
 
 def test_vibe_tab_uses_the_described_artists(user, test_db_session):
@@ -194,8 +202,12 @@ def test_vibe_tab_uses_the_described_artists(user, test_db_session):
     with patch("app.engine.feed.read_vibe", return_value=reading):
         result = next_tracks(user, test_db_session, FeedParams(tab="vibe", vibe="Punjabi wedding"), limit=10)
 
-    assert result.tracks[0]["artists"][0]["name"] == "Karan Aujla"
-    assert result.tracks[0]["reason"].startswith("Matches your vibe")
+    first = result.tracks[0]
+    assert first["artists"][0]["name"] == "Diljit Dosanjh"
+    assert first["reason"] == "More from Diljit Dosanjh · matches your vibe"
+    graph = [track for track in result.tracks if track["source"] == "graph"]
+    assert graph[0]["artists"][0]["name"] == "Karan Aujla"
+    assert graph[0]["reason"].startswith("Matches your vibe")
 
 
 def test_vibe_tab_falls_back_with_notice_when_gemini_fails(user, test_db_session):
@@ -217,7 +229,7 @@ def test_vibe_chips_only_do_not_call_gemini(user, test_db_session):
 def test_for_you_gives_every_top_artist_a_turn(user, test_db_session, fake_world):
     crowd = [{"id": 100 + i, "name": f"Country {i}", "nb_fan": 5_000} for i in range(14)]
     related = {1: crowd, 2: crowd, 4: [{"id": 15, "name": "Mustard", "nb_fan": 150_000}]}
-    names = {**NAMES, 15: "Mustard", **{artist["id"]: artist["name"] for artist in crowd}}
+    names = {**NAMES, 4: "Drake", 15: "Mustard", **{artist["id"]: artist["name"] for artist in crowd}}
     fake_world["app.engine.seeds.get_top_artists"].side_effect = lambda token, time_range, limit: [
         {"name": "Zach Bryan"},
         {"name": "Noah Kahan"},
@@ -237,7 +249,7 @@ def test_for_you_gives_every_top_artist_a_turn(user, test_db_session, fake_world
 
     result = next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=10)
 
-    assert "Mustard" in [track["artists"][0]["name"] for track in result.tracks][:4]
+    assert "Mustard" in [track["artists"][0]["name"] for track in result.tracks if track["source"] == "graph"][:4]
 
 
 def test_no_seeds_is_reported_separately_from_exhausted(user, test_db_session, fake_world):
@@ -310,3 +322,110 @@ def test_a_rate_limited_saved_check_does_not_fail_the_page(user, test_db_session
     result = next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=10)
 
     assert result.tracks
+
+
+def _sync_library(db, user, songs):
+    """Store a finished library sync with these (spotify_id, name, artist, features) songs."""
+    from datetime import datetime, timezone
+
+    from app.models import LibrarySong, LibrarySync, Song
+
+    for spotify_id, name, artist, features in songs:
+        db.add(Song(spotify_id=spotify_id, name=name, artists=[{"name": artist}], **(features or {})))
+        db.add(LibrarySong(user_id=user.id, spotify_id=spotify_id, source="liked"))
+    now = datetime.now(timezone.utc)
+    db.add(LibrarySync(user_id=user.id, status="done", songs=len(songs), finished_at=now, last_done_at=now))
+    db.commit()
+
+
+def test_library_songs_never_appear_by_id_or_by_title(user, test_db_session):
+    _sync_library(
+        test_db_session,
+        user,
+        [(_song_id(10, 2), "Sam Barber 2", "Sam Barber", FEATURES), ("other-id", "Zach Bryan 3 - Remastered", "Zach Bryan", FEATURES)],
+    )
+
+    result = next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=20)
+
+    names = [track["name"] for track in result.tracks]
+    assert result.tracks
+    assert "Sam Barber 2" not in names
+    assert "Zach Bryan 3" not in names
+
+
+def test_library_artists_with_several_saved_songs_are_direct_not_graph(user, test_db_session, fake_world):
+    fake_world["app.engine.store.search_artist"].side_effect = lambda name: (
+        {"id": ids[name], "name": name, "nb_fan": 100_000} if name in (ids := {**DEEZER_IDS, "Wyatt Flores": 11}) else None
+    )
+    _sync_library(test_db_session, user, [(f"w{i}", f"Old {i}", "Wyatt Flores", FEATURES) for i in range(3)])
+
+    result = next_tracks(user, test_db_session, FeedParams(tab="for_you", discovery="familiar"), limit=20)
+
+    wyatt = [track for track in result.tracks if track["artists"][0]["name"] == "Wyatt Flores"]
+    assert wyatt and all(track["source"] == "direct" for track in wyatt)
+    assert wyatt[0]["reason"] == "More from Wyatt Flores · 3 of their songs are saved"
+
+
+@pytest.mark.parametrize(("discovery", "mostly"), [("familiar", "direct"), ("hidden", "graph")])
+def test_discovery_level_sets_the_mix_of_known_and_new_artists(user, test_db_session, discovery, mostly):
+    result = next_tracks(user, test_db_session, FeedParams(tab="for_you", discovery=discovery), limit=5)
+
+    sources = [track["source"] for track in result.tracks]
+    assert len(sources) == 5
+    assert sources.count(mostly) >= 3
+
+
+def test_songs_that_sound_like_the_library_rank_first(user, test_db_session, fake_world):
+    quiet = {"energy": 0.1, "valence": 0.2, "danceability": 0.2, "acousticness": 0.95, "tempo": 70.0, "instrumentalness": 0.0, "speechiness": 0.03}
+    _sync_library(test_db_session, user, [(f"lib{i}", f"Quiet {i}", "Someone", quiet) for i in range(3)])
+    fake_world["app.engine.feed.lookup_by_isrc"].side_effect = lambda isrcs: {
+        isrc: {"spotify_id": f"sp-{isrc[1:]}", "features": quiet if isrc.startswith("I11") else FEATURES} for isrc in isrcs
+    }
+
+    result = next_tracks(user, test_db_session, FeedParams(tab="for_you", discovery="hidden"), limit=20)
+
+    graph = [track for track in result.tracks if track["source"] == "graph"]
+    assert graph[0]["artists"][0]["name"] == "Wyatt Flores"  # Deezer id 11: sounds like the library
+    assert graph[0]["reason"] == "Sounds like Quiet 0 (saved)"
+
+
+def test_reserves_are_dropped_when_a_library_sync_finishes(user, test_db_session):
+    params = FeedParams(tab="for_you")
+    next_tracks(user, test_db_session, params, limit=1)
+    feed._reserves[(user.id, params.key())] = [{"id": "stale", "name": "Stale", "artists": []}]
+    _sync_library(test_db_session, user, [("lib1", "Quiet", "Someone", FEATURES)])
+
+    result = next_tracks(user, test_db_session, params, limit=1)
+
+    assert _ids(result) != ["stale"]
+
+
+def test_a_feed_request_starts_the_library_sync(user, test_db_session, fake_world):
+    next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=1)
+
+    fake_world["app.engine.library._spawn"].assert_called_once_with(user.id)
+
+
+def test_for_you_direct_artists_alternate_top_and_most_saved():
+    snapshot = library.Snapshot(
+        synced=True,
+        saved_by_artist={"drake": 179, "kanye west": 72, "j. cole": 64, "zach bryan": 3, "once": 1},
+        artist_names={"drake": "Drake", "kanye west": "Kanye West", "j. cole": "J. Cole", "zach bryan": "Zach Bryan"},
+    )
+    top = [feed.seeds.Seed("Zach Bryan", 1.5), feed.seeds.Seed("Drake", 1.2), feed.seeds.Seed("Noah Kahan", 0.4)]
+
+    direct = feed._for_you_direct(top, snapshot)
+
+    assert [seed.name for seed in direct] == ["Zach Bryan", "Drake", "Kanye West", "Noah Kahan", "J. Cole"]
+    assert direct[0].weight > direct[-1].weight
+
+
+def test_a_song_where_the_users_artist_is_featured_says_with(user, test_db_session, fake_world):
+    fake_world["app.engine.feed.top_songs"].side_effect = lambda artist_id, limit=50: [
+        {**song, "artist": {"id": 99, "name": "Someone Else"}} if artist_id == 1 else song for song in _top_songs(artist_id)
+    ]
+
+    result = next_tracks(user, test_db_session, FeedParams(tab="for_you"), limit=20)
+
+    featured = [track for track in result.tracks if track["artists"][0]["name"] == "Someone Else"]
+    assert featured and featured[0]["reason"] == "With Zach Bryan, who you play a lot"
