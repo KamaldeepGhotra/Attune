@@ -28,7 +28,9 @@ def login() -> RedirectResponse:
     # Kept in a cookie so the callback can tell this browser really started the login.
     state = secrets.token_urlsafe(16)
     response = RedirectResponse(build_authorize_url(state))
-    response.set_cookie(STATE_COOKIE_NAME, state, max_age=STATE_MAX_AGE, httponly=True, samesite="lax")
+    response.set_cookie(
+        STATE_COOKIE_NAME, state, max_age=STATE_MAX_AGE, httponly=True, samesite="lax", secure=settings.hosted
+    )
     return response
 
 
@@ -71,7 +73,9 @@ def callback(
 
     redirect_response = RedirectResponse(settings.frontend_url)
     session_token = create_session_token(profile["id"])
-    redirect_response.set_cookie(SESSION_COOKIE_NAME, session_token, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax")
+    redirect_response.set_cookie(
+        SESSION_COOKIE_NAME, session_token, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax", secure=settings.hosted
+    )
     redirect_response.delete_cookie(STATE_COOKIE_NAME)
     return redirect_response
 

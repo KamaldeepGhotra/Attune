@@ -12,5 +12,10 @@ class Settings(BaseSettings):
     frontend_url: str = "http://127.0.0.1:5173"
     gemini_api_key: str = ""
 
+    @property
+    def hosted(self) -> bool:
+        """True when people reach the app over HTTPS, false on a developer's own machine."""
+        return self.frontend_url.startswith("https://")
+
 
 settings = Settings()

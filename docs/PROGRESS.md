@@ -264,3 +264,9 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Not proven:** the backtest for ListenBrainz alone was inconclusive, and 16 rated songs is a small sample. The add rate in the app is the real test.
   - **Tests:** backend 256, frontend 83.
   - **Next:** compare the add rate with the 2 in 194 before; then consider storing ListenBrainz results so a restart doesn't slow the first page.
+- **2026-12-25 (cont.): Ready for free hosting (not deployed yet).** The user wants friends to try the app with their own Spotify accounts, within Spotify's 5-user limit. This differs from the original design, where the hosted site was only a demo on the developer's account.
+  - **One container** (root `Dockerfile`, `render.yaml`) serves the API and the built frontend, so login cookies stay on one site. Local Docker Compose is unchanged.
+  - **Security:** cookies are HTTPS-only when `FRONTEND_URL` is https, a hosted app refuses to start with a known `SESSION_SECRET`, and Spotify tokens are encrypted in the database (`encryption.py`). Tokens saved before this still work and are encrypted when next changed.
+  - Database connections are checked before use, because Neon sleeps after 5 idle minutes.
+  - **Tests:** backend 265, frontend 83. The hosted image was run locally; a real login on Render has not been tried.
+  - **Next:** the user sets up Neon, Render and the Spotify dashboard (steps in `README.md`).

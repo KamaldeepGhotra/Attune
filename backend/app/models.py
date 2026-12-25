@@ -4,6 +4,7 @@ from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, I
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.encryption import EncryptedString
 
 
 def _utcnow() -> datetime:
@@ -15,8 +16,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     spotify_user_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    access_token: Mapped[str] = mapped_column(String, default="")
-    refresh_token: Mapped[str] = mapped_column(String, default="")
+    access_token: Mapped[str] = mapped_column(EncryptedString, default="")
+    refresh_token: Mapped[str] = mapped_column(EncryptedString, default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
