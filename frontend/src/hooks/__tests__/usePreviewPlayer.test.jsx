@@ -104,4 +104,34 @@ describe("usePreviewPlayer", () => {
 
     expect(result.current.playingId).toBeNull();
   });
+
+  it("carries on from where it was paused, without fetching again", async () => {
+    mockFetch({ "GET /previews": { status: 200, body: { url: "https://cdn.example/1.mp3" } } });
+    const { result } = renderHook(() => usePreviewPlayer());
+    act(() => result.current.toggle(TRACK));
+    await waitFor(() => expect(result.current.playingId).toBe("1"));
+    act(() => result.current.toggle(TRACK));
+
+    act(() => result.current.toggle(TRACK));
+
+    expect(result.current.playingId).toBe("1");
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("a preview that can't be played is marked unavailable", async () => {
+    let audio;
+    window.HTMLMediaElement.prototype.play.mockImplementation(function play() {
+      audio = this;
+      return Promise.resolve();
+    });
+    mockFetch({ "GET /previews": { status: 200, body: { url: "https://cdn.example/expired.mp3" } } });
+    const { result } = renderHook(() => usePreviewPlayer());
+    act(() => result.current.toggle(TRACK));
+    await waitFor(() => expect(result.current.playingId).toBe("1"));
+
+    act(() => void audio.dispatchEvent(new Event("error")));
+
+    expect(result.current.playingId).toBeNull();
+    expect(result.current.isUnavailable("1")).toBe(true);
+  });
 });

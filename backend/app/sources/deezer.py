@@ -7,6 +7,8 @@ from collections import deque
 
 import httpx
 
+from app.matching import base_title
+
 logger = logging.getLogger(__name__)
 
 DEEZER_API_BASE = "https://api.deezer.com"
@@ -99,3 +101,11 @@ def top_songs(artist_id: int, limit: int = 50) -> list[dict]:
 def track_details(deezer_id: int) -> dict | None:
     """One song's full details, including its ISRC (the industry ID used to find it elsewhere)."""
     return _get(f"/track/{deezer_id}")
+
+
+def search_song(artist: str, title: str) -> dict | None:
+    """The most popular version of this song, or None. artist may credit several people ("Future, Metro Boomin")."""
+    results = (_get("/search", {"q": f"{artist} {title}", "limit": 5}) or {}).get("data", [])
+    wanted = base_title(title)
+    matches = [song for song in results if base_title(song["title"]) == wanted and song["artist"]["name"].lower() in artist.lower()]
+    return max(matches, key=lambda song: song.get("rank", 0), default=None)

@@ -98,3 +98,20 @@ def test_library_song_is_unique_per_user_song_and_source(test_db_session):
     test_db_session.add(LibrarySong(user_id=user.id, spotify_id="s1", source="liked"))
     with pytest.raises(IntegrityError):
         test_db_session.commit()
+
+
+def test_missing_columns_are_added_to_an_existing_database():
+    from sqlalchemy import create_engine, inspect, text
+
+    from app.db import add_missing_columns
+
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE library_songs (id INTEGER PRIMARY KEY, spotify_id VARCHAR)"))
+        connection.execute(text("INSERT INTO library_songs (spotify_id) VALUES ('keep')"))
+
+        add_missing_columns(connection)
+        add_missing_columns(connection)  # safe on every start
+
+        assert "added_at" in {column["name"] for column in inspect(connection).get_columns("library_songs")}
+        assert connection.execute(text("SELECT spotify_id FROM library_songs")).scalar() == "keep"

@@ -22,6 +22,8 @@ class VibeReading(BaseModel):
     danceability: float
     acousticness: float
     tempo: float
+    wanted_artists: list[str] = []  # asked for by name ("lowkey Drake"), not just as a comparison ("like Drake")
+    deep_cuts: bool = False
 
 
 def read_vibe(description: str) -> VibeReading:
@@ -29,7 +31,10 @@ def read_vibe(description: str) -> VibeReading:
         f'A listener wants music for this vibe: "{description}".\n'
         "1. Name up to 8 real artists whose music fits this vibe well. Only real artist names, never genres.\n"
         "2. Describe the target sound on these scales: energy, valence (happiness), danceability and "
-        "acousticness from 0 to 1, and tempo in beats per minute."
+        "acousticness from 0 to 1, and tempo in beats per minute.\n"
+        '3. wanted_artists: artists the listener names because they want songs BY them ("lowkey Drake songs" -> Drake). '
+        'Leave it empty if they name none, or only want music similar to them ("something like Drake").\n'
+        "4. deep_cuts: true if they ask for lesser-known, underrated or lowkey songs rather than hits."
     )
     client = genai.Client(
         api_key=settings.gemini_api_key,

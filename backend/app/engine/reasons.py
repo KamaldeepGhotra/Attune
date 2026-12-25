@@ -13,11 +13,6 @@ def for_you(via: list[str], artist: str) -> str:
     return f"Fans of {_names(via)} also listen to {artist}"
 
 
-def for_playlist(playlist_name: str, tags: list[str]) -> str:
-    qualities = [tag.lower() for tag in tags if not tag.endswith("BPM")][:2]
-    return f"Fits {playlist_name}: {', '.join(qualities)}" if qualities else f"Fits {playlist_name}"
-
-
 def for_vibe(via: list[str], artist: str) -> str:
     return f"Matches your vibe · fans of {_names(via)} also listen to {artist}"
 
@@ -43,10 +38,9 @@ def more_from_vibe(artist: str, featured: bool = False) -> str:
     return f"{_lead(featured)} {artist} · matches your vibe"
 
 
-def sounds_like(song: str, label: str) -> str:
-    """label is "saved" (the user's library), "top" (their top songs, before the library sync) or a playlist name."""
-    if label == "saved":
-        return f"Sounds like {song} (saved)"
-    if label == "top":
-        return f"Sounds like {song}, one of your top songs"
-    return f"Sounds like {song} in {label}"
+def more_from_added(artist: str, featured: bool = False) -> str:
+    return f"{_lead(featured)} {artist}, whose music you added"
+
+
+def played_with(songs: list[str], playlist_name: str) -> str:
+    return f"Often played with {' and '.join(songs[:2])}, in {playlist_name}"

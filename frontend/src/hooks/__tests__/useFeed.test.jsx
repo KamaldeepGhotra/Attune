@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import useFeed from "../useFeed";
+import useFeed, { FeedCacheContext } from "../useFeed";
 
 const track = (id) => ({ id, name: `Song ${id}`, artists: [{ name: "X" }] });
 
@@ -26,7 +26,7 @@ describe("useFeed", () => {
 
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.tracks.map((t) => t.id)).toEqual(["1", "2"]);
-    expect(calls[0]).toEqual({ tab: "for_you", discovery: "mix", limit: "10" });
+    expect(calls[0]).toEqual({ tab: "for_you", discovery: "mix", limit: "10", restart: "true" });
   });
 
   it("refetches from scratch when params change", async () => {
@@ -88,5 +88,37 @@ describe("useFeed", () => {
     renderHook(() => useFeed({ tab: "for_you" }, { onSessionExpired }));
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  it("keeps its songs when it is closed and opened again", async () => {
+    feedServer([page("1", "2"), page("9")]);
+    const cache = new Map();
+    const wrapper = ({ children }) => <FeedCacheContext.Provider value={cache}>{children}</FeedCacheContext.Provider>;
+    const first = renderHook(() => useFeed({ tab: "for_you" }), { wrapper });
+    await waitFor(() => expect(first.result.current.status).toBe("ready"));
+    first.unmount();
+
+    const second = renderHook(() => useFeed({ tab: "for_you" }), { wrapper });
+
+    expect(second.result.current.tracks.map((t) => t.id)).toEqual(["1", "2"]);
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps each setting's songs apart when switching back and forth", async () => {
+    feedServer([page("1"), page("9")]);
+    const cache = new Map();
+    const wrapper = ({ children }) => <FeedCacheContext.Provider value={cache}>{children}</FeedCacheContext.Provider>;
+    const { result, rerender } = renderHook(({ discovery }) => useFeed({ tab: "for_you", discovery }), {
+      wrapper,
+      initialProps: { discovery: "mix" },
+    });
+    await waitFor(() => expect(result.current.tracks.map((t) => t.id)).toEqual(["1"]));
+    rerender({ discovery: "hidden" });
+    await waitFor(() => expect(result.current.tracks.map((t) => t.id)).toEqual(["9"]));
+
+    rerender({ discovery: "mix" });
+
+    await waitFor(() => expect(result.current.tracks.map((t) => t.id)).toEqual(["1"]));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });

@@ -4,6 +4,9 @@ from dataclasses import dataclass, field
 
 HOP2_FACTOR = 0.6
 PENALTY_FACTOR = 0.3
+CURRENT_ARTIST_LINK = 2.4  # a link from an artist the user plays now counts like one from an artist with 10 saved songs
+IGNORED_HALFWAY = 4  # an artist with this many ignored songs counts half
+LINK_HALFWAY = 3.0  # links adding up to this give a closeness of 0.5
 
 
 @dataclass
@@ -27,6 +30,11 @@ def fame_factor(nb_fan: int, discovery: str) -> float:
     return 1.0
 
 
+def closeness(link_strength: float) -> float:
+    """0 for no link to the user's artists, towards 1 for many strong ones."""
+    return link_strength / (link_strength + LINK_HALFWAY)
+
+
 def rank_artists(
     seeds: list[tuple[str, float, int]],
     related: dict[int, list[dict]],
@@ -34,11 +42,17 @@ def rank_artists(
     discovery: str,
     hop2: dict[int, list[dict]] | None = None,
     penalised_names: set[str] = frozenset(),
+    links: dict[int, float] | None = None,
+    ignored: dict[int, int] | None = None,
 ) -> list[CandidateArtist]:
     """Artists ranked by how many of the user's artists point to them, weighted by fame and distance.
 
     seeds are (name, weight, deezer_id); related maps a seed's deezer_id to its related artists;
     hop2 maps a hop-1 artist's id to its related artists.
+    links (artist id -> how strongly the user's library points to them) replaces the seed weights when given:
+    in the user's own data it separates artists they keep from the rest far better. Artists two steps out with
+    no link to the library are then dropped.
+    ignored (artist id -> songs shown and not added) moves artists the user keeps passing on down the list.
     """
     excluded_ids = {seed_id for _, _, seed_id in seeds}
     excluded_names = {name.lower() for name in known_names} | {name.lower() for name, _, _ in seeds}
@@ -75,9 +89,16 @@ def rank_artists(
                 if seed_name not in candidate.via:
                     candidate.via.append(seed_name)
 
+    if links:
+        for artist_id, candidate in candidates.items():
+            current = CURRENT_ARTIST_LINK * len(candidate.via) if candidate.hop == 1 else 0.0
+            weights[artist_id] = closeness(links.get(artist_id, 0.0) + current)
+        candidates = {artist_id: candidate for artist_id, candidate in candidates.items() if weights[artist_id] > 0}
+
     for artist_id, candidate in candidates.items():
         penalty = PENALTY_FACTOR if candidate.name.lower() in penalised_names else 1.0
         candidate.score = weights[artist_id] * fame_factor(candidate.nb_fan, discovery) * penalty
+        candidate.score *= IGNORED_HALFWAY / (IGNORED_HALFWAY + (ignored or {}).get(artist_id, 0))
     return sorted(candidates.values(), key=lambda candidate: candidate.score, reverse=True)
 
 

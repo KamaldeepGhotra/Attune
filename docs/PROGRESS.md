@@ -217,3 +217,50 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Tests:** backend 187/187, frontend 63/63. The Docker backend was not rebuilt; the app still runs the old engine until `docker compose up --build backend`.
   - **The user rated the 20-song test list "looks good"** and kept the famous hits in the graph source as they are.
   - **Next:** the user commits. Then checkpoint B: the status line, learning from Adds and ✕, and the trained model.
+- **2026-12-25: Four UX fixes (not committed).** Checkpoint A was staged first, so it can be committed on its own; these fixes are the unstaged changes on top.
+  - **Only songs that were on screen count as shown.** `GET /feed` no longer records songs; the browser reports visible rows to `POST /feed/seen`. Songs sent but not seen are kept in memory (`_handed_out`) and come back first when a list starts again (`restart=true`). A backend restart forgets them, but they can still be picked again later.
+  - **Tabs keep their songs.** Loaded lists are cached per feed settings (`FeedCacheContext`), and the vibe text and chips live in `App.jsx`. A page refresh still starts a new list.
+  - **✕ can be undone for 6 seconds.** The feedback is sent when Undo expires, on the next ✕, or when the feed closes.
+  - **A failed "load more" shows a message and Try again.**
+  - **Phones:** viewport tag added, play icon always visible on touch screens, song buttons under the text on small screens.
+  - **Tests:** backend 192, frontend 70. Checked at phone and desktop width in headless Chrome against a mock API, not yet with a real account.
+  - **Next:** quality cutoff, a taste score that separates genres better, and learning from Adds and ✕.
+- **2026-12-25 (cont.): New artists ranked by closeness to the library (not committed).**
+  - **Why.** Measured on the real account (0.50 = coin flip): the sound score barely separates kept from ignored songs (AUC 0.55). How strongly library artists' "fans also like" lists point to an artist separates library artists from others at AUC 0.88 with every list loaded, and 0.81 or better within each fame band. Percentile-scaling the sound score made it worse, so it was dropped.
+  - **What.** `library.Snapshot.links` holds each artist's link strength. For You's graph source picks and orders artists by it (`graph.closeness`); a link from a current top artist counts like one from an artist with 10 saved songs, so current taste isn't drowned out. Artists two steps out with no library link are dropped. Sound is 30% of a new-artist song's score when links exist. Grow a playlist, Find a vibe and the direct source are unchanged.
+  - **Loading.** After each library sync, `load_links` fetches lists for artists with 2 or more saved songs, on the background Deezer budget. The first run took about 200 s; lists are cached for 30 days.
+  - **Next:** the user rates the 20-song list; then learning from Adds and ✕.
+- **2026-12-25 (cont.): "Show" switch (not committed).** Both, New artists or Artists you know, on every tab, remembered in the browser. `GET /feed` takes `source=both|new|known`, which overrides the Discovery level's known/new split (`FeedParams.direct_share`). Discovery still sets how far past the hits and how small the artists go. The two switches share `OptionSwitch.jsx`, and the For You subtitle now covers both kinds of song. Tests: backend 208, frontend 71.
+- **2026-12-25 (cont.): Asking for an artist in Find a vibe (not committed).** The user pointed out that "lowkey drake" must return Drake. Gemini now also returns `wanted_artists` (asked for by name, not "like X") and `deep_cuts`. Wanted artists' unsaved songs lead the list, with no 2-per-artist cap and whatever the Show switch says; deep cuts start from the least popular of Deezer's top 100. Show only filters the other suggested artists, and in a vibe "New artists" now includes suggested artists the user doesn't know. Checked with real Gemini and the real account. Backend 214 tests.
+- **2026-12-25 (cont.): Bug fixes and UI refresh (not committed).**
+  - **Login:** the OAuth `state` is now checked; cancelling or failing at Spotify returns to the app with a message instead of raw JSON. Sessions last 30 days. A Spotify outage during a token refresh no longer logs the user out, and `/me` problems show Try again, not Login. Unhandled music-service errors return 502/503 (`main.py`).
+  - **Player:** pause carries on where it stopped, previews play on to the next song, Next continues from the same place after Add or ✕, and previews that fail are marked unavailable.
+  - **Feed:** Add with no playlist chosen asks for one and remembers it; adding shows a confirmation; ✕ on the playing song moves on. Each tab keeps its scroll position. Playlists that fail to load offer Try again.
+  - **UI:** dark page background everywhere (no white overscroll), theme colours in `index.css`, SVG icons, a playlist grid for Grow a playlist, example vibes and Enter to search, a library sync notice, a new login page, and phone layouts.
+  - **Tests:** backend 220, frontend 82. Screens checked in headless Chrome with a mock API, not with a real login.
+  - **Next:** learning from Adds and ✕.
+- **2026-12-25 (cont.): For You follows recent taste (not committed).**
+  - **Why.** The user found For You weird. Most saves are from 2017-2018, and all counted equally. Backtest (which artists did the user start saving after a date?): equal weighting scored AUC 0.55 for 2026 and recency weighting about 0.70; it also helped for 2025 but hurt for 2024. Small samples (16-24 artists). The earlier 0.88 only tested artists already saved. "Sounds like" matches were by a related artist 16 times in 176.
+  - **Period switch** ("Your taste from": 6 months, Last year, All time; For You only; default Last year). Filters saves by date and picks Spotify's top-artist ranges. `library_songs.added_at` is new; `add_missing_columns` adds it at startup, and a library without dates is synced once more.
+  - **Sides take turns** (`feed._take_turns`): artists whose "fans also like" lists overlap by 20% or more form a side, and sides alternate.
+  - **"Sounds like" is gone everywhere**, replaced by "Fans of X also listen to Y". New artists are only suggested with their own songs; in For You, known artists' own songs come before guest spots.
+  - **Artists the user keeps ignoring drop down**, and For You goes at most 20 songs deep into a new artist (50 for Hidden gems).
+  - Library reads retry a page after a 5xx from Spotify.
+  - **Tests:** backend 233, frontend 83. The real library was re-synced with dates.
+  - **Next:** the user rates For You; then Adds and ✕ should change suggestions right away and survive a restart.
+- **2026-12-25 (cont.): Add and ✕ change For You right away (not committed).**
+  - Both are read from `user_songs` for every new list, so they survive a restart. The in-memory artist penalty is gone.
+  - **Add:** the artists of the latest 3 adds within the chosen period take early turns in For You ("More from X, whose music you added") and steer new artists. The open list's waiting songs are picked again in the background; the old ones stay until the new ones are ready.
+  - **✕:** one is enough to push down a new artist; an artist the user already likes needs two, because one is probably about the song. An add cancels a ✕. The artist's waiting songs are dropped, except in Find a vibe, where the user may have asked for that artist.
+  - Ten recent adds were tried first: on the real library they took five of the first six turns, so it is three.
+  - **Tests:** backend 241, frontend 83. Checked on the real library with existing adds; no ✕ had been recorded there yet.
+  - **Next:** the user rates For You with real Adds and ✕.
+- **2026-12-25 (cont.): For You is built from the user's playlists (not committed).**
+  - **Why.** The user still disliked the picks: 2 adds from about 194 songs shown. Hiding the last year of saves and trying several ranking rules showed no clear winner, so ranking wasn't the problem. Picking for one playlist at a time looked far better; of 16 hand-picked songs from that recipe the user would add 6 and knew most of the rest.
+  - **How** (`feed._group_picks`). Playlists with 8+ songs that were added to within the period take turns, five per page. For each: songs people play alongside its songs (ListenBrainz labs), popular unsaved songs by its artists, and artists their fans also like where ListenBrainz has no data (almost all Punjabi). Mix skips the 2 closest matches and Hidden gems 10, since the user tended to know those.
+  - **ListenBrainz** (`sources/listenbrainz.py`) is free, keyless and experimental. It gets song titles and artist names, nothing about the user. Results are kept in memory. If it fails, the other two sources fill in; with no usable playlist, the previous For You engine runs.
+  - Another version of a song already shown is no longer suggested in For You.
+  - **Speed on the real library:** about 11 s for the first page after a restart, 4-5 s for later new lists, then served from the reserve. 30-41 Deezer calls per first page.
+  - **Not proven:** the backtest for ListenBrainz alone was inconclusive, and 16 rated songs is a small sample. The add rate in the app is the real test.
+  - **Tests:** backend 256, frontend 83.
+  - **Next:** compare the add rate with the 2 in 194 before; then consider storing ListenBrainz results so a restart doesn't slow the first page.

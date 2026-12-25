@@ -13,7 +13,6 @@ describe("api client", () => {
       track_id: "t1",
       action: "rejected",
       playlist_id: null,
-      artist_name: "X",
     });
   });
 });

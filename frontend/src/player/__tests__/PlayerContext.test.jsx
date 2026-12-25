@@ -59,4 +59,35 @@ describe("PlayerContext", () => {
 
     expect(result.current.current).toBeNull();
   });
+
+  it("next carries on from the same place after the playing song is replaced", async () => {
+    const C = { id: "C", name: "Song C", artists: [{ name: "Z" }] };
+    const NEW = { id: "NEW", name: "New song", artists: [{ name: "Z" }] };
+    const { result } = renderPlayer();
+    act(() => result.current.setQueue([A, B, C]));
+    act(() => result.current.toggle(B));
+    await waitFor(() => expect(result.current.playingId).toBe("B"));
+    act(() => result.current.setQueue([A, C]));
+    act(() => result.current.setQueue([A, NEW, C]));
+
+    act(() => result.current.next());
+
+    await waitFor(() => expect(result.current.playingId).toBe("NEW"));
+  });
+
+  it("plays the next song when a preview ends", async () => {
+    let audio;
+    window.HTMLMediaElement.prototype.play.mockImplementation(function play() {
+      audio = this;
+      return Promise.resolve();
+    });
+    const { result } = renderPlayer();
+    act(() => result.current.setQueue([A, B]));
+    act(() => result.current.toggle(A));
+    await waitFor(() => expect(result.current.playingId).toBe("A"));
+
+    act(() => void audio.dispatchEvent(new Event("ended")));
+
+    await waitFor(() => expect(result.current.playingId).toBe("B"));
+  });
 });

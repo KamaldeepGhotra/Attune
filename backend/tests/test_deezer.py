@@ -139,3 +139,19 @@ def test_background_threads_use_the_smaller_background_budget():
         worker.join()
 
     assert lanes == ["shared", "background", "shared"]
+
+
+@respx.mock
+def test_search_song_takes_the_most_popular_real_match():
+    from app.sources.deezer import search_song
+
+    song = lambda id, title, artist, rank: {"id": id, "title": title, "artist": {"name": artist}, "rank": rank}
+    respx.get("https://api.deezer.com/search").mock(
+        return_value=httpx.Response(
+            200,
+            json={"data": [song(1, "Type Shit", "Future", 2), song(2, "Type Shit", "Future", 9), song(3, "Type Shit", "Cover Band", 99), song(4, "Other", "Future", 99)]},
+        )
+    )
+
+    assert search_song("Future, Metro Boomin", "Type Shit")["id"] == 2
+    assert search_song("Nobody", "Type Shit") is None

@@ -20,12 +20,12 @@ export default function NewPlaylistForm({ onCreate, onCancel }) {
         value={name}
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => event.key === "Escape" && onCancel()}
-        className="min-w-0 flex-1 rounded-full bg-white/10 px-3 py-1 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-[#1DB954]"
+        className="min-w-0 flex-1 rounded-full bg-white/10 px-3 py-1 text-sm text-white placeholder:text-gray-500"
       />
       <button
         type="submit"
         disabled={!trimmed}
-        className="rounded-full bg-[#1DB954] px-3 py-1 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
+        className="rounded-full bg-accent px-3 py-1 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
       >
         Create
       </button>

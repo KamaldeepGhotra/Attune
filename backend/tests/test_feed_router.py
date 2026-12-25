@@ -26,13 +26,14 @@ def test_feed_requires_login():
 def test_feed_passes_params_and_returns_result(mock_next_tracks, logged_in_client):
     mock_next_tracks.return_value = FeedResult(tracks=[{"id": "t1"}], notice="heads up", exhausted=False)
 
-    response = logged_in_client.get("/feed", params={"tab": "vibe", "vibe": "rainy day", "mood": "chill", "discovery": "hidden", "limit": 1})
+    response = logged_in_client.get("/feed", params={"tab": "vibe", "vibe": "rainy day", "mood": "chill", "discovery": "hidden", "limit": 1, "restart": True, "source": "new"})
 
     assert response.status_code == 200
     assert response.json() == {"tracks": [{"id": "t1"}], "notice": "heads up", "exhausted": False, "no_seeds": False}
     _, _, params, limit = mock_next_tracks.call_args.args
-    assert params == FeedParams(tab="vibe", discovery="hidden", vibe="rainy day", mood="chill")
+    assert params == FeedParams(tab="vibe", discovery="hidden", vibe="rainy day", mood="chill", source="new")
     assert limit == 1
+    assert mock_next_tracks.call_args.kwargs == {"restart": True}
 
 
 @patch("app.routers.feed.next_tracks")
@@ -45,17 +46,13 @@ def test_feed_rejects_unknown_tab(logged_in_client):
     assert logged_in_client.get("/feed", params={"tab": "everything"}).status_code == 422
 
 
-@patch("app.routers.feed.penalise_artist")
-def test_feedback_rejected_is_recorded(mock_penalise, logged_in_client, test_db_session):
-    response = logged_in_client.post(
-        "/feedback", json={"track_id": "t1", "action": "rejected", "artist_name": "Big Star"}
-    )
+def test_feedback_rejected_is_recorded(logged_in_client, test_db_session):
+    response = logged_in_client.post("/feedback", json={"track_id": "t1", "action": "rejected"})
 
     assert response.status_code == 204
     row = test_db_session.query(UserSong).filter_by(spotify_id="t1").one()
     assert row.feedback == "rejected"
     assert row.feedback_at is not None
-    mock_penalise.assert_called_once_with(row.user_id, "Big Star")
 
 
 @patch("app.routers.feed.next_tracks")
@@ -72,3 +69,27 @@ def test_spotify_rate_limit_is_reported_as_busy(mock_next_tracks, logged_in_clie
     assert response.status_code == 503
     assert response.json()["detail"] == "spotify_busy"
     assert response.headers["Retry-After"] == "120"
+
+
+def test_seen_songs_are_recorded(logged_in_client, test_db_session):
+    response = logged_in_client.post("/feed/seen", json={"track_ids": ["t1", "t2"]})
+
+    assert response.status_code == 204
+    assert {row.spotify_id for row in test_db_session.query(UserSong)} == {"t1", "t2"}
+
+
+def test_seen_requires_login():
+    assert TestClient(app).post("/feed/seen", json={"track_ids": ["t1"]}).status_code == 401
+
+
+def test_feed_rejects_unknown_source(logged_in_client):
+    assert logged_in_client.get("/feed", params={"tab": "for_you", "source": "everyone"}).status_code == 422
+
+
+@patch("app.routers.feed.next_tracks", return_value=FeedResult(tracks=[]))
+def test_period_only_applies_to_for_you(mock_next_tracks, logged_in_client):
+    logged_in_client.get("/feed", params={"tab": "for_you", "period": "6m"})
+    assert mock_next_tracks.call_args.args[2].period == "6m"
+
+    logged_in_client.get("/feed", params={"tab": "vibe", "mood": "chill", "period": "6m"})
+    assert mock_next_tracks.call_args.args[2] == FeedParams(tab="vibe", mood="chill")

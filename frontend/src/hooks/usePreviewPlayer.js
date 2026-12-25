@@ -3,9 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPreview } from "../api/client";
 
 // One shared audio element for the whole page, so only one preview plays at a time.
-export default function usePreviewPlayer() {
+// onEnded runs when a preview plays to its end.
+export default function usePreviewPlayer(onEnded) {
   const audioRef = useRef(null);
   const requestedIdRef = useRef(null);
+  const loadedIdRef = useRef(null); // the song in the audio element, so a paused one can carry on
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
   const [playingId, setPlayingId] = useState(null);
   const [loadingId, setLoadingId] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -19,8 +23,20 @@ export default function usePreviewPlayer() {
       });
       audio.addEventListener("ended", () => {
         requestedIdRef.current = null;
+        loadedIdRef.current = null;
         setPlayingId(null);
         setProgress(0);
+        onEndedRef.current?.();
+      });
+      // Preview links expire, and some files don't play.
+      audio.addEventListener("error", () => {
+        const failedId = loadedIdRef.current;
+        if (!failedId) return;
+        requestedIdRef.current = null;
+        loadedIdRef.current = null;
+        setPlayingId(null);
+        setProgress(0);
+        setUnavailableIds((ids) => new Set(ids).add(failedId));
       });
       audioRef.current = audio;
     }
@@ -29,6 +45,7 @@ export default function usePreviewPlayer() {
 
   const stop = useCallback(() => {
     requestedIdRef.current = null;
+    loadedIdRef.current = null;
     audioRef.current?.pause();
     setPlayingId(null);
     setLoadingId(null);
@@ -47,8 +64,13 @@ export default function usePreviewPlayer() {
   const toggle = useCallback(
     (track) => {
       const audio = getAudio();
+      const play = () => {
+        setPlayingId(track.id);
+        audio.play().catch(() => {
+          if (requestedIdRef.current === track.id) setPlayingId(null);
+        });
+      };
       audio.pause();
-      setProgress(0);
 
       if (requestedIdRef.current === track.id && playingId === track.id) {
         requestedIdRef.current = null;
@@ -57,6 +79,14 @@ export default function usePreviewPlayer() {
       }
 
       requestedIdRef.current = track.id;
+      if (loadedIdRef.current === track.id) {
+        setLoadingId(null);
+        play();
+        return;
+      }
+
+      loadedIdRef.current = null;
+      setProgress(0);
       setPlayingId(null);
       setLoadingId(track.id);
 
@@ -70,11 +100,9 @@ export default function usePreviewPlayer() {
             setUnavailableIds((ids) => new Set(ids).add(track.id));
             return;
           }
+          loadedIdRef.current = track.id;
           audio.src = url;
-          setPlayingId(track.id);
-          audio.play().catch(() => {
-            if (requestedIdRef.current === track.id) setPlayingId(null);
-          });
+          play();
         })
         .catch(() => {
           if (requestedIdRef.current === track.id) setLoadingId(null);

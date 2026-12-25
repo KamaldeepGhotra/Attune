@@ -10,6 +10,7 @@ from app.spotify.client import get_my_playlists, get_playlist_tracks, get_recent
 logger = logging.getLogger(__name__)
 
 MIN_SEEDS = 3
+ALL_RANGES = ("short_term", "medium_term", "long_term")  # about 4 weeks, 6 months and a year
 
 
 @dataclass
@@ -28,10 +29,10 @@ def _add_track_artists(weights: dict[str, float], tracks: list[dict]) -> None:
             weights[artist["name"]] = weights.get(artist["name"], 0) + 1
 
 
-def for_you(access_token: str) -> list[Seed]:
+def for_you(access_token: str, time_ranges: tuple[str, ...] = ("medium_term", "short_term")) -> list[Seed]:
     """Top artists (recent and longer-term), with fallbacks for users Spotify knows little about."""
     weights: dict[str, float] = {}
-    for time_range in ("medium_term", "short_term"):
+    for time_range in time_ranges:
         for rank, artist in enumerate(get_top_artists(access_token, time_range=time_range, limit=20)):
             weights[artist["name"]] = weights.get(artist["name"], 0) + 1 / (rank + 1)
 

@@ -4,8 +4,8 @@ export default function Pill({ selected, onClick, children }) {
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`rounded-full px-3 py-1 text-sm capitalize transition-colors ${
-        selected ? "bg-[#1DB954] font-semibold text-black" : "bg-white/10 text-gray-200 hover:bg-white/20"
+      className={`rounded-full border px-3 py-1 text-sm capitalize transition-colors ${
+        selected ? "border-accent bg-accent font-semibold text-black" : "border-white/10 bg-white/5 text-gray-200 hover:border-white/30"
       }`}
     >
       {children}

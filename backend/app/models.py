@@ -97,6 +97,7 @@ class LibrarySong(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     spotify_id: Mapped[str] = mapped_column(String)
     source: Mapped[str] = mapped_column(String)
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # when the user saved it
 
 
 class LibrarySync(Base):

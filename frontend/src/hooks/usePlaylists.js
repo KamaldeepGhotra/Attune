@@ -31,6 +31,7 @@ const DEFAULT_ADD_ERROR = "Couldn't add this song. Try again.";
 // The user's playlists, the remembered "Add to" playlist, and adding songs / creating playlists.
 export default function usePlaylists(onSessionExpired) {
   const [playlists, setPlaylists] = useState(null);
+  const [playlistsFailed, setPlaylistsFailed] = useState(false);
   const [addToId, setAddToId] = useState("");
   const [added, setAdded] = useState(() => new Set());
   const [pending, setPending] = useState(() => new Set());
@@ -40,15 +41,18 @@ export default function usePlaylists(onSessionExpired) {
   // A ref, not state, so a quick double-click can't send the same song twice before React re-renders.
   const pendingRef = useRef(new Set());
 
-  useEffect(() => {
+  const loadPlaylists = useCallback(() => {
+    setPlaylistsFailed(false);
     fetchPlaylists()
       .then((list) => {
         setPlaylists(list);
         const stored = readStoredAddTo();
         if (stored && list.some((playlist) => playlist.id === stored)) setAddToId(stored);
       })
-      .catch(() => setPlaylists([]));
+      .catch(() => setPlaylistsFailed(true));
   }, []);
+
+  useEffect(loadPlaylists, [loadPlaylists]);
 
   const chooseAddTo = useCallback((playlistId) => {
     setAddToId(playlistId);
@@ -118,5 +122,5 @@ export default function usePlaylists(onSessionExpired) {
   const isPending = useCallback((trackId, playlistId) => pending.has(keyOf(trackId, playlistId)), [pending]);
   const addError = useCallback((trackId) => addErrors.get(trackId) ?? null, [addErrors]);
 
-  return { playlists, addToId, chooseAddTo, add, create, isAdded, isPending, addError, createFailed, needsReconnect };
+  return { playlists, playlistsFailed, loadPlaylists, addToId, chooseAddTo, add, create, isAdded, isPending, addError, createFailed, needsReconnect };
 }

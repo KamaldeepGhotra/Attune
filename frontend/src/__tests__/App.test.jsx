@@ -6,6 +6,7 @@ import { mockFetch } from "../testUtils/mockFetch";
 
 const ME = { status: 200, body: { display_name: "Kam", image_url: null } };
 const PLAYLISTS = { status: 200, body: [{ id: "p1", name: "Gym", image_url: null, track_count: 4 }] };
+const LIBRARY = { status: 200, body: { status: "done", songs: 10, finished_at: null } };
 const song = (id, name) => ({ id, name, uri: `spotify:track:${id}`, artists: [{ name: "Sam Barber" }], album: { images: [] }, tags: [] });
 const FEED = { status: 200, body: { tracks: [song("1", "Straight and Narrow"), song("2", "Indigo")], notice: null, exhausted: false } };
 
@@ -17,11 +18,14 @@ function feedQueries(fetchMock) {
 }
 
 function loggedIn(extra = {}) {
-  return mockFetch({ "GET /me": ME, "GET /playlists": PLAYLISTS, "GET /feed": FEED, ...extra });
+  return mockFetch({ "GET /me": ME, "GET /playlists": PLAYLISTS, "GET /feed": FEED, "GET /library/status": LIBRARY, ...extra });
 }
 
 describe("App", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    window.scrollTo = vi.fn();
+  });
 
   it("renders Login when the user is not authenticated", async () => {
     mockFetch({ "GET /me": { status: 401, body: {} } });
@@ -83,7 +87,7 @@ describe("App", () => {
     localStorage.setItem("attune.tab", "playlist");
     render(<App />);
 
-    fireEvent.change(await screen.findByRole("combobox", { name: "Playlist to grow" }), { target: { value: "p1" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Gym/ }));
     await screen.findByText("Straight and Narrow");
     fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
 
@@ -145,5 +149,117 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByRole("link", { name: /connect spotify/i })).toBeInTheDocument();
+  });
+
+  it("keeps each tab's songs and the vibe description when switching tabs", async () => {
+    const fetchMock = loggedIn();
+    render(<App />);
+    await screen.findByText("Straight and Narrow");
+    fireEvent.click(screen.getByRole("tab", { name: "Find a vibe" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Describe the vibe" }), { target: { value: "rainy day" } });
+    await screen.findByText("Straight and Narrow", {}, { timeout: 2000 });
+
+    fireEvent.click(screen.getByRole("tab", { name: "For You" }));
+    expect(screen.getByText("Straight and Narrow")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Find a vibe" }));
+
+    expect(screen.getByRole("textbox", { name: "Describe the vibe" })).toHaveValue("rainy day");
+    expect(screen.getByText("Straight and Narrow")).toBeInTheDocument();
+    expect(feedQueries(fetchMock)).toHaveLength(2);
+  });
+
+  it("choosing whose songs to show refetches, and is remembered on every tab", async () => {
+    const fetchMock = loggedIn();
+    render(<App />);
+    await screen.findByText("Straight and Narrow");
+    expect(feedQueries(fetchMock)[0]).toMatchObject({ source: "both" });
+
+    fireEvent.click(screen.getByRole("button", { name: "New artists" }));
+
+    await waitFor(() => expect(feedQueries(fetchMock).at(-1)).toMatchObject({ source: "new", discovery: "mix" }), { timeout: 2000 });
+    expect(localStorage.getItem("attune.source")).toBe("new");
+    fireEvent.click(screen.getByRole("tab", { name: "Grow a playlist" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Gym/ }));
+    expect(screen.getByRole("button", { name: "New artists" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers Try again, not Login, when the server can't be reached", async () => {
+    mockFetch({ "GET /me": { status: 502, body: {} } });
+    render(<App />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("link", { name: /connect spotify/i })).not.toBeInTheDocument();
+    loggedIn();
+
+    fireEvent.click(retry);
+
+    expect(await screen.findByText("Straight and Narrow")).toBeInTheDocument();
+  });
+
+  it("says playlists couldn't load, and tries again", async () => {
+    localStorage.setItem("attune.tab", "playlist");
+    loggedIn({ "GET /playlists": { status: 503, body: {} } });
+    render(<App />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    loggedIn();
+
+    fireEvent.click(retry);
+
+    expect(await screen.findByRole("button", { name: /^Gym/ })).toBeInTheDocument();
+  });
+
+  it("returns to where each tab was scrolled", async () => {
+    loggedIn();
+    render(<App />);
+    await screen.findByText("Straight and Narrow");
+    window.scrollY = 900;
+    fireEvent.click(screen.getByRole("tab", { name: "Find a vibe" }));
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+    window.scrollY = 0;
+
+    fireEvent.click(screen.getByRole("tab", { name: "For You" }));
+
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 900);
+  });
+
+  it("Enter searches for the vibe straight away", async () => {
+    const fetchMock = loggedIn();
+    localStorage.setItem("attune.tab", "vibe");
+    render(<App />);
+    const input = await screen.findByRole("textbox", { name: "Describe the vibe" });
+    fireEvent.change(input, { target: { value: "rainy day" } });
+
+    fireEvent.submit(input);
+
+    await waitFor(() => expect(feedQueries(fetchMock)[0]).toMatchObject({ vibe: "rainy day" }), { timeout: 600 });
+  });
+
+  it("says so while it is still reading the library", async () => {
+    loggedIn({ "GET /library/status": { status: 200, body: { status: "running", songs: 0, finished_at: null } } });
+
+    render(<App />);
+
+    expect(await screen.findByText(/Reading your Spotify library/)).toBeInTheDocument();
+  });
+
+  it("says when connecting to Spotify didn't work", async () => {
+    window.history.replaceState(null, "", "/?login=failed");
+    mockFetch({ "GET /me": { status: 401, body: {} } });
+
+    render(<App />);
+
+    expect(await screen.findByText(/Spotify wasn't connected/)).toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("For You is based on the last year unless another period is chosen", async () => {
+    const fetchMock = loggedIn();
+    render(<App />);
+    await screen.findByText("Straight and Narrow");
+    expect(feedQueries(fetchMock)[0]).toMatchObject({ period: "year" });
+
+    fireEvent.click(screen.getByRole("button", { name: "All time" }));
+
+    await waitFor(() => expect(feedQueries(fetchMock).at(-1)).toMatchObject({ period: "all" }), { timeout: 2000 });
+    expect(localStorage.getItem("attune.period")).toBe("all");
   });
 });

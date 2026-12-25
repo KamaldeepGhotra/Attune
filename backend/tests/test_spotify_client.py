@@ -280,3 +280,16 @@ def test_get_all_playlist_tracks_follows_next_and_skips_local_and_non_tracks():
     )
 
     assert [track["id"] for track in get_all_playlist_tracks("token", "p1")] == ["t1", "t3"]
+
+
+@respx.mock
+def test_reading_a_long_list_keeps_dates_and_survives_a_hiccup():
+    from app.spotify.client import get_all_saved_tracks
+
+    item = {"added_at": "2026-01-02T00:00:00Z", "track": {"id": "t1", "type": "track"}}
+    route = respx.get("https://api.spotify.com/v1/me/tracks").mock(
+        side_effect=[httpx.Response(502), httpx.Response(200, json={"items": [item], "next": None})]
+    )
+
+    assert get_all_saved_tracks("token") == [{"id": "t1", "type": "track", "added_at": "2026-01-02T00:00:00Z"}]
+    assert route.call_count == 2

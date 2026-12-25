@@ -79,3 +79,32 @@ def test_me_returns_401_when_the_token_cannot_be_refreshed(mock_profile, mock_re
     response = logged_in_client.get("/me")
 
     assert response.status_code == 401
+
+
+@patch("app.dependencies.refresh_access_token")
+@patch("app.routers.me.get_current_user_profile")
+def test_a_spotify_outage_while_refreshing_does_not_end_the_session(mock_profile, mock_refresh, logged_in_client):
+    mock_profile.side_effect = _expired_error()
+    request = httpx.Request("POST", "https://accounts.spotify.com/api/token")
+    mock_refresh.side_effect = httpx.HTTPStatusError("down", request=request, response=httpx.Response(503, request=request))
+
+    assert logged_in_client.get("/me").status_code == 502
+
+
+@patch("app.routers.me.get_current_user_profile")
+def test_a_spotify_rate_limit_is_reported_as_busy(mock_profile, logged_in_client):
+    request = httpx.Request("GET", "https://api.spotify.com/v1/me")
+    mock_profile.side_effect = httpx.HTTPStatusError("busy", request=request, response=httpx.Response(429, request=request))
+
+    response = logged_in_client.get("/me", headers={"Origin": "http://127.0.0.1:5173"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "spotify_busy"}
+    assert "access-control-allow-origin" in response.headers  # or the browser hides the status from the app
+
+
+@patch("app.routers.me.get_current_user_profile")
+def test_a_spotify_timeout_is_reported_not_crashed(mock_profile, logged_in_client):
+    mock_profile.side_effect = httpx.ReadTimeout("slow")
+
+    assert logged_in_client.get("/me").status_code == 502

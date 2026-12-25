@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Logo } from "./Icons";
+
 export const TABS = [
   { id: "for_you", label: "For You" },
   { id: "playlist", label: "Grow a playlist" },
@@ -35,14 +37,14 @@ function ProfileMenu({ user, onLogout }) {
         {user.image_url ? (
           <img src={user.image_url} alt="" className="h-7 w-7 rounded-full object-cover" />
         ) : (
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1DB954] text-sm font-bold text-black">
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-bold text-black">
             {user.display_name.charAt(0).toUpperCase()}
           </span>
         )}
-        <span className="text-sm font-medium">{user.display_name}</span>
+        <span className="max-w-32 truncate text-sm font-medium">{user.display_name}</span>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-2 w-40 rounded-lg border border-white/10 bg-[#282828] py-1 shadow-xl">
+        <div role="menu" className="absolute right-0 top-full z-30 mt-2 w-40 rounded-lg border border-white/10 bg-raised py-1 shadow-xl">
           <button type="button" role="menuitem" onClick={onLogout} className="block w-full px-4 py-2 text-left text-sm hover:bg-white/10">
             Log out
           </button>
@@ -54,10 +56,10 @@ function ProfileMenu({ user, onLogout }) {
 
 export default function TopBar({ user, tab, onTabChange, onLogout }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-white/10 bg-black/85 backdrop-blur">
-      <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-        <span className="text-xl font-bold tracking-tight">
-          <span className="text-[#1DB954]">♪</span> Attune
+    <header className="sticky top-0 z-20 border-b border-white/10 bg-ink/85 backdrop-blur">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+        <span className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <Logo /> Attune
         </span>
         <nav role="tablist" aria-label="Ways to discover" className="order-3 -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
           {TABS.map((item) => (

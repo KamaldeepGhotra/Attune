@@ -35,6 +35,8 @@ def refresh_user_token(user: User, db: Session) -> None:
     try:
         tokens = refresh_access_token(user.refresh_token)
     except httpx.HTTPStatusError as error:
+        if error.response.status_code == 429 or error.response.status_code >= 500:
+            raise  # Spotify is having trouble; the user is still logged in
         raise HTTPException(status_code=401, detail="Spotify session expired") from error
 
     user.access_token = tokens["access_token"]

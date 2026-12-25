@@ -58,3 +58,36 @@ def test_rejected_artists_are_penalised():
     ranked = rank_artists(seeds, related, known_names=set(), discovery="mix", penalised_names={"sam barber"})
 
     assert [artist.name for artist in ranked] == ["Wyatt Flores", "Sam Barber"]
+
+
+def test_links_to_the_library_decide_the_order():
+    related = {1: [_artist(10, "Unlinked"), _artist(11, "Linked")]}
+
+    ranked = rank_artists([("Zach Bryan", 1.0, 1)], related, set(), "familiar", links={11: 5.0})
+
+    assert [artist.name for artist in ranked] == ["Linked", "Unlinked"]
+
+
+def test_artists_two_steps_out_need_a_link_to_the_library():
+    related = {1: [_artist(10, "Near")]}
+    hop2 = {10: [_artist(20, "Far unlinked"), _artist(21, "Far linked")]}
+
+    ranked = rank_artists([("Zach Bryan", 1.0, 1)], related, set(), "familiar", hop2, links={21: 5.0})
+
+    assert {artist.name for artist in ranked} == {"Near", "Far linked"}
+
+
+def test_links_still_respect_the_hidden_gems_fame_rule():
+    related = {1: [_artist(10, "Famous", 5_000_000), _artist(11, "Small")]}
+
+    ranked = rank_artists([("Zach Bryan", 1.0, 1)], related, set(), "hidden", links={10: 9.0, 11: 1.0})
+
+    assert ranked[0].name == "Small"
+
+
+def test_artists_whose_songs_keep_being_ignored_drop_down():
+    related = {1: [_artist(10, "Ignored"), _artist(11, "Fresh")]}
+
+    ranked = rank_artists([("Drake", 1.0, 1)], related, set(), "familiar", links={10: 6.0, 11: 4.0}, ignored={10: 8})
+
+    assert [artist.name for artist in ranked] == ["Fresh", "Ignored"]

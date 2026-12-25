@@ -5,6 +5,7 @@ import httpx
 from app.matching import base_title, is_same_song
 
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
+PAGE_ATTEMPTS = 3
 
 
 def get_current_user_profile(access_token: str) -> dict:
@@ -153,15 +154,21 @@ def _is_track(item: dict | None, entry: dict) -> bool:
 
 
 def _all_pages(access_token: str, url: str, item_key: str, pause: float) -> list[dict]:
-    """Every song across all pages of a list, one request at a time (pause seconds apart)."""
+    """Every song across all pages of a list, with when it was added, one request at a time (pause seconds apart)."""
     headers = {"Authorization": f"Bearer {access_token}"}
     tracks: list[dict] = []
     params: dict | None = {"limit": 50}
     while url:
-        response = httpx.get(url, headers=headers, params=params)
+        for attempt in range(PAGE_ATTEMPTS):
+            response = httpx.get(url, headers=headers, params=params)
+            if response.status_code < 500:
+                break
+            time.sleep(attempt)  # one bad response shouldn't throw away a list of dozens of pages
         response.raise_for_status()
         page = response.json()
-        tracks.extend(entry[item_key] for entry in page["items"] if _is_track(entry.get(item_key), entry))
+        tracks.extend(
+            {**entry[item_key], "added_at": entry.get("added_at")} for entry in page["items"] if _is_track(entry.get(item_key), entry)
+        )
         url, params = page.get("next"), None
         if url and pause:
             time.sleep(pause)

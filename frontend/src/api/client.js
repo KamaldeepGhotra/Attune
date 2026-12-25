@@ -31,14 +31,27 @@ export function fetchFeed(query = {}) {
 export function sendFeedback(track, action, playlistId) {
   return request("/feedback", {
     method: "POST",
+    keepalive: true, // still sent if the page is closing
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       track_id: track.id,
       action,
       playlist_id: playlistId || null,
-      artist_name: track.artists?.[0]?.name ?? null,
     }),
   });
+}
+
+export function sendSeen(trackIds) {
+  return request("/feed/seen", {
+    method: "POST",
+    keepalive: true, // still sent if the page is closing
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ track_ids: trackIds }),
+  });
+}
+
+export function fetchLibraryStatus() {
+  return request("/library/status");
 }
 
 export function fetchPlaylists() {

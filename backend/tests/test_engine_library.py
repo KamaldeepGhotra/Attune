@@ -134,3 +134,84 @@ def test_a_failed_resync_keeps_the_previous_library(user, test_db_session, fake_
     library.sync_library(test_db_session, user)
 
     assert library.snapshot(test_db_session, user.id).ids == {"s1", "s2", "s3"}
+
+
+def _save_songs_by(db, user, artist, count, deezer_id=None, related_ids=None):
+    from app.models import Artist, ArtistName
+
+    for i in range(count):
+        db.add(Song(spotify_id=f"{artist}{i}", name=f"{artist} {i}", artists=[{"name": artist}]))
+        db.add(LibrarySong(user_id=user.id, spotify_id=f"{artist}{i}", source="liked"))
+    if deezer_id:
+        db.add(ArtistName(name_key=artist.lower(), deezer_id=deezer_id))
+        db.add(Artist(deezer_id=deezer_id, name=artist, name_key=artist.lower(), related_ids=related_ids))
+    db.commit()
+
+
+def _finish_sync(db, user):
+    db.add(LibrarySync(user_id=user.id, status="done", finished_at=_now(), last_done_at=_now()))
+    db.commit()
+
+
+def test_snapshot_links_are_stronger_for_artists_close_to_more_saved_songs(user, test_db_session):
+    _save_songs_by(test_db_session, user, "Drake", 9, 1, [100, 101])
+    _save_songs_by(test_db_session, user, "Future", 3, 2, [100])
+    _save_songs_by(test_db_session, user, "Unmatched", 2)
+    _finish_sync(test_db_session, user)
+
+    snapshot = library.snapshot(test_db_session, user.id)
+    links = snapshot.links_from(snapshot.saved_by_artist)
+
+    assert set(links) == {100, 101}
+    assert links[100] > links[101] > 0
+
+
+def test_load_links_looks_up_artists_with_several_saved_songs(user, test_db_session):
+    _save_songs_by(test_db_session, user, "Drake", 2)
+    _save_songs_by(test_db_session, user, "Once", 1)
+    _finish_sync(test_db_session, user)
+    assert library.snapshot(test_db_session, user.id).links_from({"drake": 2}) == {}
+
+    with patch("app.engine.store.search_artist", side_effect=lambda name: {"id": 1, "name": name, "nb_fan": 5}) as search, patch(
+        "app.engine.store.related_artists", return_value=[{"id": 100, "name": "Near", "nb_fan": 5}]
+    ):
+        library.load_links(test_db_session, user.id, map)
+
+    assert [call.args[0] for call in search.call_args_list] == ["Drake"]
+    assert set(library.snapshot(test_db_session, user.id).links_from({"drake": 2})) == {100}
+
+
+def test_sync_stores_when_each_song_was_saved(user, test_db_session, fake_spotify):
+    fake_spotify["liked"].return_value = [{**LIKED[0], "added_at": "2026-11-20T10:00:00Z"}, LIKED[1]]
+
+    library.sync_library(test_db_session, user)
+
+    saved = {(row.spotify_id, row.source): row.added_at for row in test_db_session.query(LibrarySong)}
+    assert saved[("s1", "liked")].date().isoformat() == "2026-11-20"
+    assert saved[("s2", "liked")] is None
+
+
+def test_saved_since_counts_only_recent_saves(user, test_db_session, fake_spotify):
+    recent, old = _now() - timedelta(days=30), _now() - timedelta(days=900)
+    fake_spotify["liked"].return_value = [
+        {**LIKED[0], "added_at": recent.isoformat()},
+        {**_track("s9", "Old one", "Lupe Fiasco"), "added_at": old.isoformat()},
+    ]
+    fake_spotify["playlist"].side_effect = lambda token, pid, pause=0: []
+    library.sync_library(test_db_session, user)
+    snapshot = library.snapshot(test_db_session, user.id)
+
+    assert snapshot.saved_since(timedelta(days=365)) == {"zach bryan": 1}
+    assert snapshot.saved_since(None) == {"zach bryan": 1, "lupe fiasco": 1}
+
+
+def test_a_library_synced_before_dates_were_kept_is_synced_once_more(user, test_db_session):
+    _save_songs_by(test_db_session, user, "Drake", 2)
+    _finish_sync(test_db_session, user)
+
+    with patch("app.engine.library._spawn") as spawn:
+        library.start_if_stale(test_db_session, user.id)
+        library._running.clear()
+        library.start_if_stale(test_db_session, user.id)
+
+    spawn.assert_called_once_with(user.id)
