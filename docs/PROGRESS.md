@@ -270,3 +270,12 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - Database connections are checked before use, because Neon sleeps after 5 idle minutes.
   - **Tests:** backend 265, frontend 83. The hosted image was run locally; a real login on Render has not been tried.
   - **Next:** the user sets up Neon, Render and the Spotify dashboard (steps in `README.md`).
+- **2026-12-25 (cont.): New For You rated, and four fixes.**
+  - **Result:** 17 adds from 167 songs (10%), against 2 from 198 (1%) before. One session, and the user knew it was a test. Adds were mostly artists already in their playlists; finding new artists is still unproven.
+  - **Wrong artist with the same name:** the user's BK is Punjabi, but Deezer's most-followed "Bk" is someone else (7 songs shown, 0 added). After each library sync, names are checked once against the ISRCs of the user's saved songs (`store.check_artists`, `artist_names.checked_at`). On the real library this corrected BK, Indy, Blaze, Divine and JAŸ-Z. Artists with 100,000+ fans keep their match, because Deezer has stray duplicate pages of famous artists (it first moved Daniel Caesar to one).
+  - **Labels** (Quality Control, Young Stoner Life) are no longer suggested as new artists: every song on their page is credited to someone else too. This can also hide a new producer such as Metro Boomin.
+  - **Christmas songs** are left out of For You, by title.
+  - **Artists the user keeps passing on drop sooner** (`feed._passed_over`): songs shown since their last add count against a playlist artist, and a new artist goes behind the others after 2.
+  - New artists are also checked by Deezer ID, so "JAY Z" is no longer new to someone who saved JAŸ-Z.
+  - **Tests:** backend 288, frontend 83.
+  - **Next:** the user rates a fresh list; then hosting.

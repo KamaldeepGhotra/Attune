@@ -215,3 +215,20 @@ def test_a_library_synced_before_dates_were_kept_is_synced_once_more(user, test_
         library.start_if_stale(test_db_session, user.id)
 
     spawn.assert_called_once_with(user.id)
+
+
+def test_load_links_checks_artists_against_the_users_saved_songs(user, test_db_session):
+    _save_songs_by(test_db_session, user, "BK", 2)
+    for song in test_db_session.query(Song):
+        song.isrc = f"I-{song.spotify_id}"
+    _finish_sync(test_db_session, user)
+
+    with (
+        patch("app.engine.store.search_artist", return_value={"id": 1, "name": "Bk", "nb_fan": 67}),
+        patch("app.engine.store.track_by_isrc", return_value={"artist": {"id": 2, "name": "BK"}}),
+        patch("app.engine.store.get_artist", return_value={"id": 2, "name": "BK", "nb_fan": 9}),
+        patch("app.engine.store.related_artists", side_effect=lambda artist_id: [{"id": artist_id * 100, "name": "Near", "nb_fan": 5}]),
+    ):
+        library.load_links(test_db_session, user.id, map)
+
+    assert set(library.snapshot(test_db_session, user.id).links_from({"bk": 2})) == {200}  # the right BK's list

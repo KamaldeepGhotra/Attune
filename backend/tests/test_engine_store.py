@@ -126,3 +126,60 @@ def test_name_lookup_ignores_same_named_artists_cached_from_related_lists(mock_s
     found = store.artists_by_names(test_db_session, ["Mahalia"], _sync_map)
 
     assert found["Mahalia"].deezer_id == 2
+
+
+def _two_bks(db):
+    """Deezer has two artists called BK, and the search picked the one with more fans."""
+    from app.models import ArtistName
+
+    db.add_all([Artist(deezer_id=1, name="Bk", name_key="bk", nb_fan=67), ArtistName(name_key="bk", deezer_id=1)])
+    db.commit()
+
+
+@patch("app.engine.store.get_artist", return_value={"id": 2, "name": "BK", "nb_fan": 9})
+@patch("app.engine.store.track_by_isrc", return_value={"artist": {"id": 2, "name": "BK"}, "contributors": []})
+def test_saved_songs_correct_a_same_named_artist(mock_track, mock_artist, test_db_session):
+    _two_bks(test_db_session)
+
+    store.check_artists(test_db_session, {"bk": ["I1", "I2", "I3"]}, _sync_map)
+    store.check_artists(test_db_session, {"bk": ["I1", "I2", "I3"]}, _sync_map)
+
+    assert store.artists_by_names(test_db_session, ["BK"], _sync_map)["BK"].deezer_id == 2
+    assert mock_track.call_count == 3  # checked once, then remembered
+
+
+@patch("app.engine.store.track_by_isrc")
+def test_an_artist_one_saved_song_belongs_to_is_kept(mock_track, test_db_session):
+    _two_bks(test_db_session)
+    mock_track.side_effect = lambda isrc: {
+        "I1": {"artist": {"id": 2, "name": "BK"}},
+        "I2": {"artist": {"id": 5, "name": "Someone"}, "contributors": [{"id": 5}, {"id": 1}]},
+    }[isrc]
+
+    store.check_artists(test_db_session, {"bk": ["I1", "I2"]}, _sync_map)
+
+    assert store.artists_by_names(test_db_session, ["BK"], _sync_map)["BK"].deezer_id == 1
+
+
+@patch("app.engine.store.track_by_isrc", return_value=None)
+def test_artists_are_checked_again_when_deezer_gave_no_answer(mock_track, test_db_session):
+    _two_bks(test_db_session)
+
+    store.check_artists(test_db_session, {"bk": ["I1"]}, _sync_map)
+    store.check_artists(test_db_session, {"bk": ["I1"]}, _sync_map)
+
+    assert mock_track.call_count == 2
+
+
+@patch("app.engine.store.track_by_isrc", return_value={"artist": {"id": 2, "name": "Daniel Caesar"}})
+def test_a_well_followed_artist_is_not_swapped_for_a_stray_duplicate_page(mock_track, test_db_session):
+    from app.models import ArtistName
+
+    test_db_session.add_all(
+        [Artist(deezer_id=1, name="Daniel Caesar", name_key="daniel caesar", nb_fan=431_026), ArtistName(name_key="daniel caesar", deezer_id=1)]
+    )
+    test_db_session.commit()
+
+    store.check_artists(test_db_session, {"daniel caesar": ["I1"]}, _sync_map)
+
+    assert store.artists_by_names(test_db_session, ["Daniel Caesar"], _sync_map)["Daniel Caesar"].deezer_id == 1

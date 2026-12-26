@@ -886,3 +886,88 @@ def test_a_song_added_in_the_app_and_then_synced_is_in_its_playlist_once(user, t
     group = feed._plan(user, test_db_session, FeedParams(tab="for_you")).groups[0]
 
     assert [song.spotify_id for song in group.songs].count("c0") == 1
+
+
+def _shown(db, user, artist, count, prefix="old"):
+    from app.models import Song
+
+    for i in range(count):
+        db.add(Song(spotify_id=f"{prefix}{i}", name=f"{prefix} {i}", artists=[{"name": artist}]))
+    db.commit()
+    feed.mark_seen(db, user.id, [f"{prefix}{i}" for i in range(count)])
+
+
+def test_passed_over_songs_count_since_the_last_add(user, test_db_session):
+    _shown(test_db_session, user, "Gunna", 3)
+    feed.record_feedback(test_db_session, user.id, "old2", "added")
+    _shown(test_db_session, user, "Gunna", 2, prefix="new")
+    _shown(test_db_session, user, "Future", 4, prefix="f")
+    feed._record(test_db_session, user.id, ["f0"], feedback="saved")
+
+    assert feed._passed_over(test_db_session, user.id) == {"gunna": 2, "future": 4}
+
+
+def test_a_playlist_artist_the_user_keeps_passing_on_drops_behind_the_others(user, test_db_session, playlist_world):
+    _playlist(test_db_session, user, "p1", _country("c", "Zach Bryan", 6) + _country("n", "Noah Kahan", 3))
+    params = FeedParams(tab="for_you", source="known")
+    first = lambda: next_tracks(user, test_db_session, params, limit=20).tracks[0]["artists"][0]["name"]
+    assert first() == "Zach Bryan"
+
+    _shown(test_db_session, user, "Zach Bryan", 5)
+    feed.clear_memory()
+
+    assert first() == "Noah Kahan"
+
+
+def test_a_new_artist_passed_on_twice_goes_behind_the_others(user, test_db_session, playlist_world):
+    playlist_world.side_effect = lambda songs, run: {}
+    _playlist(test_db_session, user, "p1", _country("c", "Zach Bryan", 7) + _country("n", "Noah Kahan", 1))
+    _shown(test_db_session, user, "Sam Barber", 2)
+
+    names = [t["artists"][0]["name"] for t in next_tracks(user, test_db_session, FeedParams(tab="for_you", source="new"), limit=20).tracks]
+
+    assert names[0] != "Sam Barber" and names[-1] == "Sam Barber"
+
+
+def test_a_label_is_not_suggested_as_a_new_artist(user, test_db_session, playlist_world, fake_world):
+    playlist_world.side_effect = lambda songs, run: {}
+
+    def label_songs(artist_id, limit=50):
+        songs = _top_songs(artist_id, limit)
+        if artist_id == 10:  # every song is credited to someone else too, as on Quality Control's page
+            songs = [{**song, "contributors": [{"id": 10}, {"id": 77}]} for song in songs]
+        return songs
+
+    fake_world["app.engine.feed.top_songs"].side_effect = label_songs
+    _playlist(test_db_session, user, "p1", _country())
+
+    names = {t["artists"][0]["name"] for t in next_tracks(user, test_db_session, FeedParams(tab="for_you", source="new"), limit=20).tracks}
+
+    assert names and "Sam Barber" not in names
+
+
+@pytest.mark.parametrize("in_playlist", [True, False])
+def test_for_you_leaves_out_christmas_songs(user, test_db_session, playlist_world, fake_world, in_playlist):
+    playlist_world.side_effect = lambda songs, run: {("Zach Bryan", "c song 0"): [("Band 1", "Blue Christmas 1", 1.0), ("Band 2", "Tune 2", 0.5)]}
+    fake_world["app.engine.feed.top_songs"].side_effect = lambda artist_id, limit=50: [
+        {**song, "title": f"Christmas {song['id']}"} if song["id"] % 100 < 3 else song for song in _top_songs(artist_id, limit)
+    ]
+    if in_playlist:
+        _playlist(test_db_session, user, "p1", _country())
+
+    names = [t["name"] for t in next_tracks(user, test_db_session, FeedParams(tab="for_you", discovery="familiar"), limit=20).tracks]
+
+    assert names and not [name for name in names if "Christmas" in name]
+
+
+def test_a_known_artist_deezer_spells_differently_is_not_called_new(user, test_db_session, playlist_world):
+    from app.models import ArtistName
+
+    playlist_world.side_effect = lambda songs, run: {}
+    _playlist(test_db_session, user, "p1", _country() + [("j1", "J one", "S\u00e4m Barber"), ("j2", "J two", "S\u00e4m Barber")])
+    test_db_session.add(ArtistName(name_key="s\u00e4m barber", deezer_id=10))  # Deezer's lists call them Sam Barber
+    test_db_session.commit()
+
+    tracks = next_tracks(user, test_db_session, FeedParams(tab="for_you", source="new"), limit=20).tracks
+
+    assert tracks and "Sam Barber" not in {track["artists"][0]["name"] for track in tracks}

@@ -110,8 +110,11 @@ def test_missing_columns_are_added_to_an_existing_database():
         connection.execute(text("CREATE TABLE library_songs (id INTEGER PRIMARY KEY, spotify_id VARCHAR)"))
         connection.execute(text("INSERT INTO library_songs (spotify_id) VALUES ('keep')"))
 
+        connection.execute(text("CREATE TABLE artist_names (name_key VARCHAR PRIMARY KEY, deezer_id BIGINT)"))
+
         add_missing_columns(connection)
         add_missing_columns(connection)  # safe on every start
 
         assert "added_at" in {column["name"] for column in inspect(connection).get_columns("library_songs")}
+        assert "checked_at" in {column["name"] for column in inspect(connection).get_columns("artist_names")}
         assert connection.execute(text("SELECT spotify_id FROM library_songs")).scalar() == "keep"

@@ -31,8 +31,8 @@ from app.engine.graph import CandidateArtist, pick_balanced, rank_artists
 from app.engine.taste import ReferenceSong
 from app.engine.variety import interleave, merge_by_share
 from app.llm.client import VibeReading, read_vibe
-from app.matching import base_title
-from app.models import Artist, LibrarySong, Song, User, UserSong
+from app.matching import base_title, is_christmas
+from app.models import Artist, ArtistName, LibrarySong, Song, User, UserSong
 from app.sources.deezer import mark_background_thread, search_song, top_songs, track_details
 from app.sources.listenbrainz import similar_songs
 from app.sources.reccobeats import lookup_by_isrc
@@ -66,6 +66,9 @@ GROUP_SONGS = 25  # a playlist's newest songs, used to find songs played alongsi
 GROUP_HITS_TO_SKIP = {"familiar": 0, "mix": 0, "hidden": 3}  # most-played unsaved songs of a playlist's artists
 MATCHES_TO_SKIP = {"familiar": 0, "mix": 2, "hidden": 10}  # the closest matches are the ones the user likely knows
 KNOWN_REJECTS = 2  # one "Not for me" is about the song when the user likes the artist; this many are about the artist
+PASSED_OVER_NEW = 2  # For You: a new artist goes behind the others after this many songs shown and not added
+PASSED_OVER_KNOWN = 4
+LABEL_MIN_SONGS = 5
 PENALISED_WEIGHT = 0.3
 TOP_REFERENCE = (("medium_term", 50), ("short_term", 20))
 RESERVE_LOW = 15
@@ -436,6 +439,31 @@ def _ignored_by_artist(db: Session, user_id: int) -> dict[int, int]:
     return dict(Counter(artist_id for artist_id, _ in rows if artist_id not in added))
 
 
+def _passed_over(db: Session, user_id: int) -> Counter:
+    """Songs shown and not added per artist (lowercased) since the user last added one of theirs."""
+    rows = (
+        db.query(Song.artists, UserSong.feedback)
+        .join(UserSong, UserSong.spotify_id == Song.spotify_id)
+        .filter(UserSong.user_id == user_id)
+        .order_by(UserSong.shown_at, UserSong.id)
+    )
+    passed: Counter = Counter()
+    for artists, feedback in rows:
+        if not artists or feedback == "saved":  # "saved" songs were never on screen
+            continue
+        name = artists[0]["name"].lower()
+        if feedback == "added":
+            del passed[name]
+        else:
+            passed[name] += 1
+    return passed
+
+
+def _is_label(own_songs: list[dict]) -> bool:
+    """Labels and collectives (Quality Control) have an artist page where every song is credited to someone else too."""
+    return len(own_songs) >= LABEL_MIN_SONGS and all(len(song.get("contributors", [])) > 1 for song in own_songs)
+
+
 def _record(db: Session, user_id: int, spotify_ids: list[str], feedback: str | None = None) -> None:
     """Remember these songs for this user so they're never picked again. Rows that already exist are left as they are."""
     rows = [{"user_id": user_id, "spotify_id": spotify_id, "feedback": feedback, "shown_at": datetime.now(timezone.utc)} for spotify_id in dict.fromkeys(spotify_ids)]
@@ -528,6 +556,7 @@ def _direct_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bu
     for (name, artist), songs in zip(artists, run(top_songs, [artist.deezer_id for _, artist in artists])):
         fresh = _fresh_songs(songs, params.discovery, handled_deezer, plan.library, limit=None)
         if params.tab == "for_you":
+            fresh = [song for song in fresh if not is_christmas(song["title"])]
             fresh.sort(key=lambda song: song["artist"]["name"].lower() != name.lower())  # their own songs before guest spots
         picks.extend(_Pick("direct", name, song) for song in fresh[:SONGS_PER_ARTIST])
     return picks
@@ -561,6 +590,10 @@ def _graph_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bud
     for (artist, seed), songs in zip(picked, run(top_songs, [artist.id for artist, _ in picked])):
         # Only their own songs: "Fans of Drake also listen to DJ Khaled" says nothing about a song he's a guest on.
         songs = [song for song in songs if song["artist"]["id"] == artist.id]
+        if for_you:
+            if _is_label(songs):
+                continue
+            songs = [song for song in songs if not is_christmas(song["title"])]
         fresh = _fresh_songs(songs, params.discovery, handled_deezer, plan.library, depth=ARTIST_DEPTH[params.discovery] if for_you else None)
         picks.extend(_Pick("graph", artist.name, song, artist, seed) for song in fresh)
     return picks
@@ -579,8 +612,11 @@ def _group_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bud
     quota = math.ceil(budget / len(groups))
     known_quota = round(quota * params.direct_share())
     taken = plan.library.keys | _shown_keys(db, user_id)
+    passed_over = _passed_over(db, user_id)
     names_of = {song.spotify_id: (song.artists[0]["name"], base_title(song.name)) for group in groups for song in group.songs[:GROUP_SONGS] if song.artists}
     similar = similar_songs(list(names_of.values()), run)
+    # Deezer can spell a known artist differently ("JAY Z" for JAŸ-Z), so new artists are checked by ID too.
+    known_ids = {artist_id for (artist_id,) in db.query(ArtistName.deezer_id).filter(ArtistName.name_key.in_(plan.known_names))}
     picks: list[_Pick] = []
     used_artists: set[str] = set()
 
@@ -604,9 +640,11 @@ def _group_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bud
             artist, title, led_by = found[key]
             lead = re.split(r",| & | feat\.? | ft\.? | featuring | with ", artist.lower())[0]
             credited = [artist.lower(), lead]
-            if library.song_keys(title, credited) & taken or set(credited) & plan.penalised:
+            if library.song_keys(title, credited) & taken or set(credited) & plan.penalised or is_christmas(title):
                 continue
             (known if set(credited) & plan.known_names else new).append((artist, title, led_by))
+        known.sort(key=lambda match: passed_over[match[0].lower()] >= PASSED_OVER_KNOWN)
+        new.sort(key=lambda match: passed_over[match[0].lower()] >= PASSED_OVER_NEW)
         return known, new
 
     def find(group: _Group, wanted: list[tuple], count: int, source: str) -> list[_Pick]:
@@ -622,20 +660,29 @@ def _group_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bud
 
     def by_artists(group: _Group, artists: list[tuple[str, int, str]], count: int, source: str) -> list[_Pick]:
         """The most-played song not saved or shown yet of each (name, Deezer ID, reason)."""
-        chosen = [item for item in artists if item[0].lower() not in used_artists][:count]
+        waiting = [item for item in artists if item[0].lower() not in used_artists]
         result = []
-        for (name, artist_id, reason), songs in zip(chosen, run(top_songs, [artist_id for _, artist_id, _ in chosen])):
-            own = sorted((song for song in songs if song["artist"]["id"] == artist_id), key=lambda song: song.get("rank", 0), reverse=True)
-            fresh = [song for song in own[GROUP_HITS_TO_SKIP[params.discovery] :] if song["id"] not in handled_deezer and not library.song_keys(song["title"], [name]) & taken]
-            if fresh:
-                used_artists.add(name.lower())
-                result.append(_Pick(source, name, fresh[0], neighbourhood=group.name, reason=reason))
+        for _ in range(2):  # a second try replaces labels and artists with nothing left
+            chosen, waiting = waiting[: count - len(result)], waiting[count - len(result) :]
+            for (name, artist_id, reason), songs in zip(chosen, run(top_songs, [artist_id for _, artist_id, _ in chosen])):
+                own = sorted((song for song in songs if song["artist"]["id"] == artist_id), key=lambda song: song.get("rank", 0), reverse=True)
+                if source == "graph" and _is_label(own):
+                    continue
+                fresh = [
+                    song
+                    for song in own[GROUP_HITS_TO_SKIP[params.discovery] :]
+                    if song["id"] not in handled_deezer and not library.song_keys(song["title"], [name]) & taken and not is_christmas(song["title"])
+                ]
+                if fresh:
+                    used_artists.add(name.lower())
+                    result.append(_Pick(source, name, fresh[0], neighbourhood=group.name, reason=reason))
         return result
 
     for group in groups:
         known, new = matches(group)
         counts = Counter(song.artists[0]["name"] for song in group.songs if song.artists)
-        artists = [seeds.Seed(name, songs) for name, songs in counts.most_common() if name.lower() not in plan.penalised]
+        artists = [seeds.Seed(name, songs / (1 + passed_over[name.lower()])) for name, songs in counts.most_common() if name.lower() not in plan.penalised]
+        artists.sort(key=lambda seed: seed.weight, reverse=True)
         if refill:
             artists = _weighted_sample(artists, len(artists))
         artists = artists[:DIRECT_POOL]
@@ -651,7 +698,9 @@ def _group_picks(db: Session, user_id: int, params: FeedParams, plan: _Plan, bud
             related = _related_dicts(store.related_for(db, [resolved[name] for name, _, _ in starting], run))
             fame = "hidden" if params.discovery == "hidden" else "familiar"
             near = rank_artists(starting, related, plan.known_names, fame, penalised_names=plan.penalised, ignored=_ignored_by_artist(db, user_id))
-            near.sort(key=lambda artist: len(artist.via) < 2)  # one shared artist is thin evidence
+            near = [artist for artist in near if artist.id not in known_ids]
+            # One shared artist is thin evidence; artists the user keeps passing on go last.
+            near.sort(key=lambda artist: (passed_over[artist.name.lower()] >= PASSED_OVER_NEW, len(artist.via) < 2))
             new_picks += by_artists(group, [(a.name, a.id, reasons.for_you(a.via, a.name)) for a in near], new_quota - len(new_picks), "graph")
         picks += merge_by_share(known_picks, new_picks, params.direct_share())
     return picks

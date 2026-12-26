@@ -145,8 +145,15 @@ def load_links(db: Session, user_id: int, map_fn: store.MapFn, top_artists: list
         for key, count in sorted(saved.saved_by_artist.items(), key=lambda item: item[1], reverse=True)
         if count >= LINK_MIN_SAVED
     ]
+    isrcs: dict[str, list[str]] = {}
+    for song in db.query(Song).filter(Song.spotify_id.in_(saved.ids), Song.isrc.isnot(None)):
+        if song.artists:
+            isrcs.setdefault(song.artists[0]["name"].lower(), []).append(song.isrc)
     for start in range(0, len(names), LINK_CHUNK):
-        artists = store.artists_by_names(db, names[start : start + LINK_CHUNK], map_fn)
+        chunk = names[start : start + LINK_CHUNK]
+        store.artists_by_names(db, chunk, map_fn)
+        store.check_artists(db, {name.lower(): isrcs.get(name.lower(), []) for name in chunk}, map_fn)
+        artists = store.artists_by_names(db, chunk, map_fn)
         store.related_for(db, list(artists.values()), map_fn)
     with _lock:
         _snapshots.pop(user_id, None)

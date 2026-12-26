@@ -45,6 +45,7 @@ class ArtistName(Base):
 
     name_key: Mapped[str] = mapped_column(String, primary_key=True)
     deezer_id: Mapped[int] = mapped_column(BigInteger)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # against a user's saved songs
 
 
 class Song(Base):

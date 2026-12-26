@@ -155,3 +155,12 @@ def test_search_song_takes_the_most_popular_real_match():
 
     assert search_song("Future, Metro Boomin", "Type Shit")["id"] == 2
     assert search_song("Nobody", "Type Shit") is None
+
+
+@respx.mock
+def test_track_by_isrc_and_artist_lookup():
+    respx.get(f"{DEEZER}/track/isrc:QZDA1").mock(return_value=httpx.Response(200, json={"id": 1, "artist": {"id": 2, "name": "BK"}}))
+    respx.get(f"{DEEZER}/artist/2").mock(return_value=httpx.Response(200, json=_artist(2, "BK", 9)))
+
+    assert deezer.track_by_isrc("QZDA1")["artist"]["id"] == 2
+    assert deezer.get_artist(2) == {"id": 2, "name": "BK", "nb_fan": 9}

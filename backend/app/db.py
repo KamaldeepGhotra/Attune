@@ -26,6 +26,8 @@ def get_db() -> Iterator[Session]:
 
 def add_missing_columns(connection: Connection) -> None:
     """create_all only creates missing tables, so columns added to an existing table later are added here."""
-    column = Base.metadata.tables["library_songs"].c.added_at
-    if column.name not in {existing["name"] for existing in inspect(connection).get_columns("library_songs")}:
-        connection.execute(text(f"ALTER TABLE library_songs ADD COLUMN {column.name} {column.type.compile(connection.dialect)}"))
+    tables = Base.metadata.tables
+    for column in (tables["library_songs"].c.added_at, tables["artist_names"].c.checked_at):
+        table = column.table.name
+        if column.name not in {existing["name"] for existing in inspect(connection).get_columns(table)}:
+            connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column.name} {column.type.compile(connection.dialect)}"))

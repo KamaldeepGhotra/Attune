@@ -90,6 +90,11 @@ def search_artist(name: str) -> dict | None:
     return _artist_summary(max(exact, key=lambda artist: artist.get("nb_fan", 0)))
 
 
+def get_artist(artist_id: int) -> dict | None:
+    body = _get(f"/artist/{artist_id}")
+    return _artist_summary(body) if body else None
+
+
 def related_artists(artist_id: int) -> list[dict]:
     return [_artist_summary(artist) for artist in (_get(f"/artist/{artist_id}/related", {"limit": 25}) or {}).get("data", [])]
 
@@ -101,6 +106,10 @@ def top_songs(artist_id: int, limit: int = 50) -> list[dict]:
 def track_details(deezer_id: int) -> dict | None:
     """One song's full details, including its ISRC (the industry ID used to find it elsewhere)."""
     return _get(f"/track/{deezer_id}")
+
+
+def track_by_isrc(isrc: str) -> dict | None:
+    return _get(f"/track/isrc:{isrc}")
 
 
 def search_song(artist: str, title: str) -> dict | None:

@@ -12,11 +12,13 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.models import Artist, ArtistName, Song
-from app.sources.deezer import DeezerUnavailable, related_artists, search_artist
+from app.sources.deezer import DeezerUnavailable, get_artist, related_artists, search_artist, track_by_isrc
 from app.sources.reccobeats import FEATURE_KEYS, get_audio_features
 
 MapFn = Callable[[Callable, Iterable], Iterable]
 RELATED_MAX_AGE = timedelta(days=30)
+ARTIST_CHECK_SONGS = 3  # saved songs looked up to check that a name led to the right artist
+WELL_FOLLOWED = 100_000  # with this many fans the match stands: Deezer also has stray duplicate pages of famous artists
 FEATURES_RETRY_AFTER = timedelta(days=7)
 
 # Names Deezer has no exact match for, remembered for this process so they aren't searched again.
@@ -87,6 +89,44 @@ def artists_by_names(db: Session, names: list[str], map_fn: MapFn) -> dict[str, 
         found[name] = saved[data["id"]]
     db.commit()
     return found
+
+
+def check_artists(db: Session, isrcs: dict[str, list[str]], map_fn: MapFn) -> None:
+    """Correct names that led to another artist of the same name (Deezer has two called BK), once per name.
+    isrcs: lowercased artist name -> industry IDs of saved songs they lead."""
+    unchecked = [
+        known
+        for known in db.query(ArtistName)
+        .join(Artist, Artist.deezer_id == ArtistName.deezer_id)
+        .filter(ArtistName.checked_at.is_(None), ArtistName.name_key.in_(isrcs), Artist.nb_fan < WELL_FOLLOWED)
+        if isrcs[known.name_key]
+    ]
+
+    def look_up(item: tuple[str, int]) -> tuple[bool, int | None]:
+        """(whether Deezer knew any of the songs, the right artist's ID if it isn't the current one)."""
+        name_key, current_id = item
+        answered, other = False, None
+        for isrc in isrcs[name_key][:ARTIST_CHECK_SONGS]:
+            track = track_by_isrc(isrc)
+            if not track:
+                continue
+            answered = True
+            if current_id in {track["artist"]["id"], *(artist["id"] for artist in track.get("contributors", []))}:
+                return True, None
+            if other is None and track["artist"]["name"].lower() == name_key:
+                other = track["artist"]["id"]
+        return answered, other
+
+    for known, (answered, other) in zip(unchecked, list(map_fn(look_up, [(known.name_key, known.deezer_id) for known in unchecked]))):
+        if other:
+            artist = get_artist(other)
+            if artist is None:
+                continue  # Deezer is busy: try again next time
+            _upsert_artists(db, [artist])
+            known.deezer_id = other
+        if answered:
+            known.checked_at = _now()
+    db.commit()
 
 
 def related_for(db: Session, artists: list[Artist], map_fn: MapFn) -> dict[int, list[Artist]]:

@@ -1,3 +1,15 @@
+import re
+
+_CHRISTMAS = re.compile(
+    r"\b(christmas|xmas|santa (claus|baby|tell me)|jingle bells?|let it snow|winter wonderland|silent night|holy night"
+    r"|mistletoe|sleigh ride|feliz navidad|first noel|fairytale of new york|rudolph the|frosty the)\b"
+)
+
+
+def is_christmas(title: str) -> bool:
+    return bool(_CHRISTMAS.search(title.lower()))
+
+
 def base_title(title: str) -> str:
     # "Song (feat. X)" and "Song - Radio Edit" are the same song for matching purposes.
     title = title.lower()
