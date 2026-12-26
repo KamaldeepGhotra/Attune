@@ -45,3 +45,13 @@ def test_tags_for_quiet_acoustic_track_include_tempo():
 
 def test_tags_without_features_are_empty():
     assert sound.tags(None) == []
+
+
+def test_energy_chip_only_accepts_songs_in_its_range():
+    assert sound.matches_energy({"energy": 0.3}, "low")
+    assert not sound.matches_energy({"energy": 0.73}, "low")
+    assert sound.matches_energy({"energy": 0.55}, "medium")
+    assert not sound.matches_energy({"energy": 0.9}, "medium")
+    assert sound.matches_energy({"energy": 0.9}, "high")
+    assert not sound.matches_energy({"energy": 0.4}, "high")
+    assert not sound.matches_energy(None, "low")

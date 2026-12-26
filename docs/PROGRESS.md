@@ -279,3 +279,14 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - New artists are also checked by Deezer ID, so "JAY Z" is no longer new to someone who saved JAŸ-Z.
   - **Tests:** backend 288, frontend 83.
   - **Next:** the user rates a fresh list; then hosting.
+- **2026-12-25 (cont.): For You rated again after the four fixes.**
+  - **Result:** 14 adds from 66 songs (21%) and one ✕, against 17 from 167 (10%) before the fixes. Same settings (6 months, Mix, both). Small samples, and the user knew it was a test.
+  - **By artist:** with at least one saved song, 12 of 44 added (13% to 27%). With none, 2 of 22 (Pixies, J Hus), against 0 of 33 before; still weak.
+  - No BK, Karan Aujla, Future or Christmas songs. One Young Stoner Life song got through, because the label check covers only new artists and the user has saved one of its songs.
+  - Three of the 22 songs by new artists were "Slowed + Reverb" edits (K3NT4!, skyemane); none was added.
+  - **Next:** hosting (steps in `README.md`).
+- **2026-12-25 (cont.): The Energy choice in Find a vibe is a real filter.**
+  - **Why.** With Low chosen, the user still got songs tagged High energy. The choice only moved the ranking a little and never left a song out.
+  - **Now** Low is energy up to 0.5, Medium 0.35-0.75 and High 0.65 and up (`sound.ENERGY_RANGES`). Songs outside the range are remembered and not picked again for that choice. Songs with unknown sound appear only when nothing else fits.
+  - Checked with the user's own search on the real library: 11 songs in the first list, all at 0.5 or below, in 2.8 s with most data already cached. Mood and Activity still only affect the ranking, so some upbeat songs remain.
+  - **Tests:** backend 292; the frontend has not changed.

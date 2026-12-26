@@ -21,6 +21,9 @@ CHIP_TARGETS: dict[str, dict] = {
     "activity:commute": {"energy": 0.55, "valence": 0.55},
 }
 
+# The energy a song must have when an energy chip is chosen. The ranges overlap, because the borders are a matter of taste.
+ENERGY_RANGES = {"low": (0.0, 0.5), "medium": (0.35, 0.75), "high": (0.65, 1.0)}
+
 
 def merge(*targets: dict | None) -> dict | None:
     present = [target for target in targets if target]
@@ -33,6 +36,12 @@ def merge(*targets: dict | None) -> dict | None:
 def chip_target(mood: str | None, energy: str | None, activity: str | None) -> dict | None:
     chosen = [CHIP_TARGETS[f"{group}:{value}"] for group, value in (("mood", mood), ("energy", energy), ("activity", activity)) if value]
     return merge(*chosen)
+
+
+def matches_energy(features: dict | None, energy: str) -> bool:
+    low, high = ENERGY_RANGES[energy]
+    value = (features or {}).get("energy")
+    return value is not None and low <= value <= high
 
 
 def _scaled(key: str, value: float) -> float:

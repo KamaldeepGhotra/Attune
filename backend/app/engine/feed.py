@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple, dataclass, field
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -427,6 +428,13 @@ def _handled_songs(db: Session, user_id: int) -> tuple[set[str], set[int]]:
     return {spotify_id for spotify_id, _ in rows}, {deezer_id for _, deezer_id in rows if deezer_id}
 
 
+def _wrong_energy(db: Session, energy: str) -> set[int]:
+    """Deezer IDs of songs known to be outside the chosen energy."""
+    low, high = sound.ENERGY_RANGES[energy]
+    rows = db.query(Song.deezer_id).filter(Song.deezer_id.isnot(None), or_(Song.energy < low, Song.energy > high))
+    return {deezer_id for (deezer_id,) in rows}
+
+
 def _ignored_by_artist(db: Session, user_id: int) -> dict[int, int]:
     """Songs shown and not added, per Deezer artist. Artists the user has added a song by are left out."""
     rows = (
@@ -716,6 +724,8 @@ def _build(user: User, db: Session, params: FeedParams, plan: _Plan, hop2: bool,
     # Songs in the open list count as handled too, or a build could keep finding only those.
     handled_spotify |= handed_out
     handled_deezer |= {deezer_id for (deezer_id,) in db.query(Song.deezer_id).filter(Song.spotify_id.in_(handed_out)) if deezer_id}
+    if params.energy:
+        handled_deezer |= _wrong_energy(db, params.energy)
     picks = _wanted_picks(db, params, plan, lookups, handled_deezer, run)
     lookups -= len(picks)
     group_picks = _group_picks(db, user.id, params, plan, lookups, hop2, handled_deezer, run) if plan.groups else []
@@ -739,6 +749,12 @@ def _build(user: User, db: Session, params: FeedParams, plan: _Plan, hop2: bool,
         tracks.append(track)
         pick_of[track["id"]] = pick
         features[track["id"]] = mapping["features"] if mapping else None
+    if params.energy and tracks:
+        # Remember how these songs sound, so the next list doesn't pick the wrong ones again.
+        store.save_songs(db, tracks, {track_id: pick.deezer_song for track_id, pick in pick_of.items()})
+        store.save_features(db, {track_id: values for track_id, values in features.items() if values})
+        unknown = [track for track in tracks if (features[track["id"]] or {}).get("energy") is None]
+        tracks = [track for track in tracks if sound.matches_energy(features[track["id"]], params.energy)] or unknown
     if not tracks:
         return []
 

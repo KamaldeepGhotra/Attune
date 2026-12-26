@@ -971,3 +971,42 @@ def test_a_known_artist_deezer_spells_differently_is_not_called_new(user, test_d
     tracks = next_tracks(user, test_db_session, FeedParams(tab="for_you", source="new"), limit=20).tracks
 
     assert tracks and "Sam Barber" not in {track["artists"][0]["name"] for track in tracks}
+
+
+def _lookup_with_energy(energy_of):
+    def lookup(isrcs):
+        found = {isrc: energy_of(int(isrc[1:])) for isrc in isrcs}
+        return {isrc: {"spotify_id": f"sp-{isrc[1:]}", "features": None if energy is None else {**FEATURES, "energy": energy}} for isrc, energy in found.items()}
+
+    return lookup
+
+
+def test_low_energy_leaves_out_louder_songs_and_songs_with_unknown_sound(user, test_db_session, fake_world):
+    energies = [0.8, 0.3, None]
+    fake_world["app.engine.feed.lookup_by_isrc"].side_effect = _lookup_with_energy(lambda deezer_id: energies[deezer_id % 3])
+
+    tracks = next_tracks(user, test_db_session, FeedParams(tab="vibe", energy="low"), limit=20).tracks
+
+    assert tracks
+    assert {track["sound"]["energy"] for track in tracks} == {0.3}
+
+
+def test_low_energy_looks_past_songs_already_known_to_be_loud(user, test_db_session, fake_world):
+    # Only each artist's last song is quiet, so the first list can miss it. The loud ones must not be picked again.
+    fake_world["app.engine.feed.lookup_by_isrc"].side_effect = _lookup_with_energy(lambda deezer_id: 0.3 if deezer_id % 100 == 5 else 0.8)
+    params = FeedParams(tab="vibe", energy="low")
+
+    found = []
+    for _ in range(4):
+        tracks = next_tracks(user, test_db_session, params, limit=20).tracks
+        found += tracks
+        feed.mark_seen(test_db_session, user.id, [track["id"] for track in tracks])
+
+    assert _song_id(1, 5) in {track["id"] for track in found}
+    assert all(track["sound"]["energy"] == 0.3 for track in found)
+
+
+def test_low_energy_shows_songs_with_unknown_sound_when_nothing_else_is_left(user, test_db_session, fake_world):
+    fake_world["app.engine.feed.lookup_by_isrc"].side_effect = _lookup_with_energy(lambda deezer_id: None)
+
+    assert next_tracks(user, test_db_session, FeedParams(tab="vibe", energy="low"), limit=5).tracks
