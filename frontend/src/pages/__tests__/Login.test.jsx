@@ -23,6 +23,12 @@ describe("Login", () => {
     expect(link).toHaveAttribute("href", "http://127.0.0.1:8000/auth/login");
   });
 
+  it("links to the privacy policy", () => {
+    render(<Login />);
+
+    expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy.html");
+  });
+
   it("starts as a guest from a pasted playlist link", async () => {
     const fetchMock = mockFetch({ "POST /guest": { status: 201, body: { status: "started" } } });
 

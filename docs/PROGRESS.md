@@ -298,4 +298,6 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Limits** (`limits.py`, in memory): 10 new guests an hour per address and 60 in all; 20 described vibes a day per guest and 200 in all.
   - Guest data is deleted on leaving, or when a new guest starts after it is a week old.
   - **Tests:** backend 317, frontend 87. The hosted image was run locally against SQLite and Postgres with a real public playlist of 93 songs: 11-14 s for the first list, 2-9 s for later ones.
-  - **Open:** Spotify's terms ask for a privacy policy, which Attune doesn't have yet.
+- **2026-12-28: Privacy policy.** `frontend/public/privacy.html`, linked from the start page. A plain file, because the app has no router. Contact is the repository's GitHub issues. Update it when Attune stores something new or uses another service.
+  - **Open:** connected users can't delete their data themselves. The policy promises deletion within 5 days of asking (Spotify's limit), which has to be done by hand in the database.
+  - **Open:** Spotify's terms also ask for a short user agreement, which Attune doesn't have.

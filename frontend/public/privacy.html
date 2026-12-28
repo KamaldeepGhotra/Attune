@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Privacy · Attune</title>
+    <style>
+      html { background: #0a0a0a; color-scheme: dark; }
+      body { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; color: #d1d5dc; font: 1rem/1.6 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      h1, h2, strong { color: white; }
+      h1 { margin: 2rem 0 0; font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.025em; }
+      h2 { margin: 2.5rem 0 0.5rem; font-size: 1.25rem; }
+      ul { padding-left: 1.25rem; }
+      li { margin: 0.5rem 0; }
+      a { color: white; text-underline-offset: 4px; }
+      a:hover { color: #1db954; }
+      :focus-visible { outline: 2px solid #1db954; outline-offset: 2px; }
+      .updated { color: #99a1af; font-size: 0.875rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="/">Back to Attune</a>
+      <h1>Privacy</h1>
+      <p class="updated">Last updated December 28, 2026</p>
+      <p>
+        Attune is a personal, non-commercial project that suggests songs from your Spotify playlists. This policy covers how it
+        collects, uses and shares your data. It has no ads or analytics, and your data is never sold.
+      </p>
+
+      <h2>If you paste a playlist link</h2>
+      <p>
+        Attune reads the public playlists you link to and stores which songs are in them, which songs it showed you, and which you
+        liked or dismissed. It doesn't ask for your name, email or Spotify account.
+      </p>
+
+      <h2>If you connect Spotify</h2>
+      <ul>
+        <li>Attune reads your profile name and picture, Liked Songs, playlists, top songs and artists, and recently played songs.</li>
+        <li>It stores your Spotify user ID, an encrypted key to your account, the songs in your library, and which songs it showed you and what you did with them.</li>
+        <li>It only changes your playlists when you ask it to add a song or create a playlist. It never sees your Spotify password.</li>
+      </ul>
+
+      <h2>Who else gets data</h2>
+      <p>Attune uses your data only to pick and play songs. To do that, it relies on these services:</p>
+      <ul>
+        <li><strong>Deezer, ListenBrainz and ReccoBeats</strong> get song titles, artist names or song IDs to look up, but not who you are.</li>
+        <li><strong>Google Gemini</strong> gets the words you type in Find a vibe. Google may use them to improve its products, so leave out anything personal.</li>
+        <li><strong>Render and Neon</strong> host the app and its database. Render's logs can include your IP address, the pages you requested and the words you type in Find a vibe.</li>
+        <li><strong>Spotify and Deezer</strong> deliver cover art and song previews straight to your browser, so they see your IP address.</li>
+      </ul>
+
+      <h2>Cookies</h2>
+      <p>
+        One cookie keeps you signed in, for up to 7 days with a playlist link or 30 days with Spotify. Another lasts up to 10 minutes while
+        you connect Spotify. Your browser also remembers settings such as your last tab. Attune sets no advertising or tracking cookies,
+        and no other company sets cookies through it. You can clear or block cookies in your browser, but Attune can't keep you signed in without them.
+      </p>
+
+      <h2>Deleting your data</h2>
+      <ul>
+        <li>
+          <strong>Playlist link:</strong> open the menu at the top right and choose "Leave and delete my playlists". Otherwise your data
+          is kept for 7 days, then deleted the next time someone starts with a playlist link.
+        </li>
+        <li>
+          <strong>Connected Spotify:</strong> remove Attune on
+          <a href="https://www.spotify.com/account/apps/">Spotify's apps page</a> to end its access. That doesn't delete what Attune has
+          stored, and neither does logging out. Ask using the link below, and it will be deleted within 5 days.
+        </li>
+      </ul>
+      <p>Details about songs themselves, such as titles and tempo, are kept but aren't linked to you.</p>
+
+      <h2>Contact</h2>
+      <p>
+        For questions about your data, or to have it corrected or deleted,
+        <a href="https://github.com/KamaldeepGhotra/Attune/issues">open an issue on GitHub</a>. Issues are public, so don't include anything private.
+      </p>
+    </main>
+  </body>
+</html>

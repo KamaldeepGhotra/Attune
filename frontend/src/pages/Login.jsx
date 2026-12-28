@@ -100,6 +100,11 @@ export default function Login({ onStarted }) {
           </div>
         ))}
       </dl>
+      <p className="mt-10 text-sm text-gray-400">
+        <a href="/privacy.html" className="underline underline-offset-4 hover:text-white">
+          Privacy
+        </a>
+      </p>
     </main>
   );
 }
