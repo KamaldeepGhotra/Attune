@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import Base, add_missing_columns, engine
-from app.routers import auth, feed, library, me, playlists, previews
+from app.routers import auth, feed, guest, library, me, playlists, previews
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(feed.router)
+app.include_router(guest.router)
 app.include_router(library.router)
 app.include_router(me.router)
 app.include_router(playlists.router)

@@ -46,7 +46,7 @@ function ProfileMenu({ user, onLogout }) {
       {open && (
         <div role="menu" className="absolute right-0 top-full z-30 mt-2 w-40 rounded-lg border border-white/10 bg-raised py-1 shadow-xl">
           <button type="button" role="menuitem" onClick={onLogout} className="block w-full px-4 py-2 text-left text-sm hover:bg-white/10">
-            Log out
+            {user.guest ? "Leave and delete my playlists" : "Log out"}
           </button>
         </div>
       )}

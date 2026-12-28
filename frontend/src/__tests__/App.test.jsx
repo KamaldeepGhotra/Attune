@@ -262,4 +262,19 @@ describe("App", () => {
     await waitFor(() => expect(feedQueries(fetchMock).at(-1)).toMatchObject({ period: "all" }), { timeout: 2000 });
     expect(localStorage.getItem("attune.period")).toBe("all");
   });
+
+  it("a guest likes songs instead of adding them, and the song stays with a Spotify link", async () => {
+    const fetchMock = loggedIn({ "GET /me": { status: 200, body: { display_name: "Guest", image_url: null, guest: true } }, "POST /feedback": { status: 204 } });
+    render(<App />);
+    await screen.findByText("Straight and Narrow");
+
+    expect(screen.queryByText("Add to")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Like" })[0]);
+
+    expect(await screen.findByRole("button", { name: "Liked" })).toBeDisabled();
+    expect(screen.getByText("Straight and Narrow")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Straight and Narrow in Spotify" })).toHaveAttribute("href", expect.stringContaining("open.spotify.com"));
+    const feedback = fetchMock.mock.calls.find(([url]) => url.endsWith("/feedback"));
+    expect(JSON.parse(feedback[1].body)).toEqual({ track_id: "1", action: "added", playlist_id: null });
+  });
 });

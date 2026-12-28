@@ -3,13 +3,14 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.dependencies import call_with_fresh_token, get_current_user
+from app.dependencies import call_with_fresh_token, get_current_user, get_spotify_user
 from app.engine.feed import record_feedback
-from app.models import User
-from app.spotify.client import add_items_to_playlist, create_playlist, find_track, get_my_playlists
+from app.models import LibrarySong, User
+from app.spotify.client import add_items_to_playlist, create_playlist, find_track, get_my_playlists, get_playlist
 
 router = APIRouter(prefix="/playlists", tags=["playlists"])
 
@@ -49,18 +50,21 @@ def _write_to_spotify(user: User, db: Session, spotify_call, *args):
 
 @router.get("")
 def list_playlists(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
+    if user.is_guest:
+        counts = db.query(LibrarySong.source, func.count()).filter_by(user_id=user.id).group_by(LibrarySong.source).all()
+        return [{**_summary(call_with_fresh_token(user, db, get_playlist, playlist_id)), "track_count": songs} for playlist_id, songs in counts]
     playlists = call_with_fresh_token(user, db, get_my_playlists)
     return [_summary(playlist) for playlist in playlists if playlist["owner"]["id"] == user.spotify_user_id]
 
 
 @router.post("", status_code=201)
-def new_playlist(body: NewPlaylist, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+def new_playlist(body: NewPlaylist, user: User = Depends(get_spotify_user), db: Session = Depends(get_db)) -> dict:
     return _summary(_write_to_spotify(user, db, create_playlist, body.name))
 
 
 @router.post("/{playlist_id}/items", status_code=201)
 def add_item(
-    playlist_id: str, body: NewItem, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    playlist_id: str, body: NewItem, user: User = Depends(get_spotify_user), db: Session = Depends(get_db)
 ) -> dict:
     uri = body.uri
     if not uri:

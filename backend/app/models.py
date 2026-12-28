@@ -7,6 +7,9 @@ from app.db import Base
 from app.encryption import EncryptedString
 
 
+GUEST_PREFIX = "guest:"  # Spotify user IDs never contain a colon
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -21,6 +24,11 @@ class User(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    @property
+    def is_guest(self) -> bool:
+        """Someone using Attune from public playlist links, without a Spotify login."""
+        return self.spotify_user_id.startswith(GUEST_PREFIX)
 
 
 class Artist(Base):

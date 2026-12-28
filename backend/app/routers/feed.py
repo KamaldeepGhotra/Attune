@@ -46,7 +46,8 @@ def get_feed(
         tab=tab,
         discovery=discovery,
         source=source,
-        period=period if tab == "for_you" else "year",
+        # A guest's playlists may be old, and there is nothing newer to go on.
+        period=("all" if user.is_guest else period) if tab == "for_you" else "year",
         playlist_id=playlist_id if tab == "playlist" else None,
         vibe=((vibe or "").strip() or None) if tab == "vibe" else None,
         mood=mood if tab == "vibe" else None,

@@ -87,7 +87,7 @@ export default function GrowPlaylist({ switches, feedSettings, playlistsApi, onS
 
   return (
     <section>
-      <PageHeader title="Grow a playlist">Songs that belong in one of your playlists. Add puts them straight in.</PageHeader>
+      <PageHeader title="Grow a playlist">Songs that belong in one of your playlists.{!playlistsApi.guest && " Add puts them straight in."}</PageHeader>
       {playlistsFailed ? (
         <Message alert title="Couldn't load your playlists. Spotify may be busy." action="Try again" onAction={loadPlaylists} />
       ) : playlists === null ? (

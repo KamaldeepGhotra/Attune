@@ -14,7 +14,7 @@ export default function ForYou({ switches, feedSettings, playlistsApi, onSession
       <PageHeader title="New music for you">Songs you haven't saved, from artists you love and artists you haven't found yet.</PageHeader>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         {switches}
-        <PeriodSwitch value={period} onChange={setPeriod} />
+        {!playlistsApi.guest && <PeriodSwitch value={period} onChange={setPeriod} />}
         <AddToPicker playlistsApi={playlistsApi} />
       </div>
       <Feed

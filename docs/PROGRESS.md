@@ -290,3 +290,12 @@ Attune is a Spotify recommendation engine (see full design rationale in the spec
   - **Now** Low is energy up to 0.5, Medium 0.35-0.75 and High 0.65 and up (`sound.ENERGY_RANGES`). Songs outside the range are remembered and not picked again for that choice. Songs with unknown sound appear only when nothing else fits.
   - Checked with the user's own search on the real library: 11 songs in the first list, all at 0.5 or below, in 2.8 s with most data already cached. Mood and Activity still only affect the ranking, so some upbeat songs remain.
   - **Tests:** backend 292; the frontend has not changed.
+- **2026-12-27: Online, and open to anyone with a playlist link.**
+  - Attune runs at https://attune-xct5.onrender.com (Render and Neon, both free). The user's own login works on a computer and a phone. A friend who wasn't on Spotify's allowed list got `403` on `/me`.
+  - **Why guests.** Spotify's Personal tier allows the owner and 5 invited people to log in. More needs a registered business. Its December 2026 update lets apps read public playlists owned by other people again.
+  - **How** (`guests.py`, `routers/guest.py`). `POST /guest` reads up to 5 linked playlists with the app's own token (`oauth.app_token`) and stores them as the library of a new user whose Spotify ID starts with `guest:`. The feeds then work as for anyone else. Sound data and artist links load in the background (`library.finish_guest`).
+  - Guests get Like and Open in Spotify in place of Add, and no period switch, since their playlists may be old. Routes that change a Spotify account refuse them.
+  - **Limits** (`limits.py`, in memory): 10 new guests an hour per address and 60 in all; 20 described vibes a day per guest and 200 in all.
+  - Guest data is deleted on leaving, or when a new guest starts after it is a week old.
+  - **Tests:** backend 317, frontend 87. The hosted image was run locally against SQLite and Postgres with a real public playlist of 93 songs: 11-14 s for the first list, 2-9 s for later ones.
+  - **Open:** Spotify's terms ask for a privacy policy, which Attune doesn't have yet.

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.sessions import SESSION_COOKIE_NAME, read_session_token
-from app.spotify.oauth import refresh_access_token
+from app.spotify.oauth import app_token, refresh_access_token
 
 
 def get_current_user(
@@ -44,7 +44,26 @@ def refresh_user_token(user: User, db: Session) -> None:
     db.commit()
 
 
+def get_spotify_user(user: User = Depends(get_current_user)) -> User:
+    """The current user, for actions that change their Spotify account, which guests don't have."""
+    if user.is_guest:
+        raise HTTPException(status_code=403, detail="guest")
+    return user
+
+
+def _call_as_app(spotify_call, *args, **kwargs):
+    token = app_token()
+    try:
+        return spotify_call(token, *args, **kwargs)
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 401:
+            raise
+    return spotify_call(app_token(rejected=token), *args, **kwargs)
+
+
 def call_with_fresh_token(user: User, db: Session, spotify_call, *args, **kwargs):
+    if user.is_guest:
+        return _call_as_app(spotify_call, *args, **kwargs)
     try:
         return spotify_call(user.access_token, *args, **kwargs)
     except httpx.HTTPStatusError as error:

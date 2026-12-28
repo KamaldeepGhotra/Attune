@@ -8,6 +8,12 @@ const ITEM_CLASS =
 
 const MENU_SPACE = 420; // the tallest menu, plus the player bar
 
+// Songs without a known Spotify ID open a Spotify search instead (a link, so it costs no API calls).
+export function spotifyLink(track) {
+  const searchTerms = [track.name, track.artists?.[0]?.name].filter(Boolean).join(" ");
+  return track.external_urls?.spotify || `https://open.spotify.com/search/${encodeURIComponent(searchTerms)}`;
+}
+
 // asking: Add was pressed with no playlist chosen, so the menu opens by itself to ask for one.
 export default function TrackMenu({
   track,
@@ -52,9 +58,7 @@ export default function TrackMenu({
   }, [open]);
 
   const otherPlaylists = (playlists ?? []).filter((playlist) => playlist.id !== excludeId);
-  // Songs without a known Spotify ID open a Spotify search instead (a link, so it costs no API calls).
-  const searchTerms = [track.name, track.artists?.[0]?.name].filter(Boolean).join(" ");
-  const spotifyUrl = track.external_urls?.spotify || `https://open.spotify.com/search/${encodeURIComponent(searchTerms)}`;
+  const spotifyUrl = spotifyLink(track);
 
   return (
     <div ref={containerRef} className="relative flex-shrink-0">

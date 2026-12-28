@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { addToPlaylist, createPlaylist, fetchPlaylists } from "../api/client";
+import { addToPlaylist, createPlaylist, fetchPlaylists, sendFeedback } from "../api/client";
 
 const ADD_TO_STORAGE_KEY = "attune.addToPlaylist";
 
@@ -28,8 +28,11 @@ const ADD_ERRORS = {
 };
 const DEFAULT_ADD_ERROR = "Couldn't add this song. Try again.";
 
+// Guests can't change a Spotify account, so their Add is a Like: it steers the suggestions and is kept under this name.
+export const LIKES = "likes";
+
 // The user's playlists, the remembered "Add to" playlist, and adding songs / creating playlists.
-export default function usePlaylists(onSessionExpired) {
+export default function usePlaylists(onSessionExpired, guest = false) {
   const [playlists, setPlaylists] = useState(null);
   const [playlistsFailed, setPlaylistsFailed] = useState(false);
   const [addToId, setAddToId] = useState("");
@@ -85,7 +88,7 @@ export default function usePlaylists(onSessionExpired) {
         next.delete(track.id);
         return next;
       });
-      return addToPlaylist(playlistId, track)
+      return (guest ? sendFeedback(track, "added") : addToPlaylist(playlistId, track))
         .then(() => {
           setAdded((keys) => new Set(keys).add(key));
           return true;
@@ -99,7 +102,7 @@ export default function usePlaylists(onSessionExpired) {
           setPending(new Set(pendingRef.current));
         });
     },
-    [handleWriteError],
+    [handleWriteError, guest],
   );
 
   const create = useCallback(
@@ -122,5 +125,5 @@ export default function usePlaylists(onSessionExpired) {
   const isPending = useCallback((trackId, playlistId) => pending.has(keyOf(trackId, playlistId)), [pending]);
   const addError = useCallback((trackId) => addErrors.get(trackId) ?? null, [addErrors]);
 
-  return { playlists, playlistsFailed, loadPlaylists, addToId, chooseAddTo, add, create, isAdded, isPending, addError, createFailed, needsReconnect };
+  return { guest, playlists, playlistsFailed, loadPlaylists, addToId, chooseAddTo, add, create, isAdded, isPending, addError, createFailed, needsReconnect };
 }

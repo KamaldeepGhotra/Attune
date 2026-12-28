@@ -168,9 +168,29 @@ def needs_sync(sync: LibrarySync | None) -> bool:
     return age > (SYNC_MAX_AGE if sync.status == "done" else FAILED_RETRY_AFTER)
 
 
+def finish_guest(db: Session, user_id: int, map_fn: store.MapFn) -> None:
+    """The slow half of reading a guest's playlists: how their songs sound and which artists are close to theirs."""
+    sync = db.get(LibrarySync, user_id)
+    try:
+        store.fill_features(db, db.query(Song).join(LibrarySong, LibrarySong.spotify_id == Song.spotify_id).filter(LibrarySong.user_id == user_id).all())
+        load_links(db, user_id, map_fn)
+        sync.status, sync.finished_at = "done", _now()
+        sync.last_done_at = sync.finished_at  # songs picked before this are ranked again
+    except Exception:
+        db.rollback()
+        sync.status, sync.finished_at = "failed", _now()
+        raise
+    finally:
+        db.commit()
+
+
 def _run(user_id: int) -> None:
     db = SessionLocal()
     try:
+        if db.get(User, user_id).is_guest:
+            with ThreadPoolExecutor(max_workers=4, initializer=mark_background_thread) as executor:
+                finish_guest(db, user_id, executor.map)
+            return
         sync_library(db, db.get(User, user_id))
         with ThreadPoolExecutor(max_workers=4, initializer=mark_background_thread) as executor:
             top = call_with_fresh_token(db.get(User, user_id), db, seeds.for_you, seeds.ALL_RANGES)

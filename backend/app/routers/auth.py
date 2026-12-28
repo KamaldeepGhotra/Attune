@@ -6,11 +6,12 @@ from fastapi import APIRouter, Cookie, Depends, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app import guests
 from app.config import settings
 from app.db import get_db
 from app.engine import library
-from app.models import User
-from app.sessions import SESSION_COOKIE_NAME, create_session_token
+from app.models import GUEST_PREFIX, User
+from app.sessions import SESSION_COOKIE_NAME, create_session_token, read_session_token
 from app.spotify.client import get_current_user_profile
 from app.spotify.oauth import build_authorize_url, exchange_code_for_tokens
 
@@ -81,6 +82,13 @@ def callback(
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict:
+def logout(
+    response: Response,
+    db: Session = Depends(get_db),
+    session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+) -> dict:
+    user_id = read_session_token(session) if session else None
+    if user_id and user_id.startswith(GUEST_PREFIX) and (guest := db.query(User).filter_by(spotify_user_id=user_id).one_or_none()):
+        guests.delete(db, guest)
     response.delete_cookie(SESSION_COOKIE_NAME, httponly=True)
     return {"status": "logged_out"}

@@ -28,7 +28,7 @@ function Discover({ user, onLogout, onSessionExpired }) {
   const [source, setSource] = useStoredState("attune.source", "both", (value) => SOURCES.includes(value));
   // Clicking through the switches quickly only loads songs for the settings the user settles on.
   const feedSettings = useDebouncedValue({ discovery, source }, 500);
-  const playlistsApi = usePlaylists(onSessionExpired);
+  const playlistsApi = usePlaylists(onSessionExpired, Boolean(user.guest));
   // Kept here, not in the tabs, so leaving a tab and coming back finds it as it was.
   const [vibeInput, setVibeInput] = useState({ text: "", chips: {} });
   const [feedCache] = useState(() => new Map());
@@ -51,7 +51,7 @@ function Discover({ user, onLogout, onSessionExpired }) {
         {syncing && (
           <p role="status" className="mb-6 flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 text-sm text-gray-300">
             <Spinner className="h-4 w-4 flex-shrink-0 text-accent" />
-            Reading your Spotify library. Suggestions get closer to your taste once it's done.
+            {user.guest ? "Listening through your playlists." : "Reading your Spotify library."} Suggestions get closer to your taste once it's done.
           </p>
         )}
         <FeedCacheContext.Provider value={feedCache}>
@@ -122,7 +122,7 @@ export default function App() {
   }
 
   if (user === null) {
-    return <Login />;
+    return <Login onStarted={checkLogin} />;
   }
 
   return (

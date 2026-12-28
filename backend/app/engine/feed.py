@@ -23,6 +23,7 @@ from dataclasses import astuple, dataclass, field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app import limits
 from app.db import SessionLocal
 import httpx
 
@@ -70,6 +71,7 @@ KNOWN_REJECTS = 2  # one "Not for me" is about the song when the user likes the 
 PASSED_OVER_NEW = 2  # For You: a new artist goes behind the others after this many songs shown and not added
 PASSED_OVER_KNOWN = 4
 LABEL_MIN_SONGS = 5
+GUEST_SEEDS = 40  # as many artists as Spotify's top artists give for a logged-in user
 PENALISED_WEIGHT = 0.3
 TOP_REFERENCE = (("medium_term", 50), ("short_term", 20))
 RESERVE_LOW = 15
@@ -184,6 +186,10 @@ def _taste(user: User, db: Session, time_ranges: tuple[str, ...] = ("medium_term
     cached = _tastes.get(key)
     if cached and cached[0] > time.monotonic():
         return cached[1], cached[2]
+    if user.is_guest:  # their playlists are all there is to go on, and are already kept in memory
+        saved = library.snapshot(db, user.id)
+        most_saved = Counter(saved.saved_by_artist).most_common(GUEST_SEEDS)
+        return [seeds.Seed(saved.artist_names[name], songs) for name, songs in most_saved], []
     for_you = call_with_fresh_token(user, db, seeds.for_you, time_ranges)
     top = [track for time_range, limit in TOP_REFERENCE for track in call_with_fresh_token(user, db, get_top_tracks, limit=limit, time_range=time_range)]
     songs = store.save_songs(db, list({track["id"]: track for track in top}.values()))
@@ -193,9 +199,11 @@ def _taste(user: User, db: Session, time_ranges: tuple[str, ...] = ("medium_term
     return for_you, reference
 
 
-def _reading_for(description: str) -> VibeReading:
+def _reading_for(description: str, user: User) -> VibeReading:
     key = description.strip().lower()
     if key not in _vibe_readings:
+        if user.is_guest and not (limits.VIBES_PER_GUEST.allow(user.spotify_user_id) and limits.GUEST_VIBES.allow()):
+            raise RuntimeError("Guest limit for reading descriptions reached")
         _vibe_readings[key] = read_vibe(description)
     return _vibe_readings[key]
 
@@ -304,7 +312,10 @@ def _groups(user: User, db: Session, period: timedelta | None) -> list[_Group]:
         return []
     cached = _playlist_names.get(user.id)
     if not cached or cached[0] <= time.monotonic():
-        names = {playlist["id"]: playlist["name"] for playlist in call_with_fresh_token(user, db, get_my_playlists)}
+        if user.is_guest:
+            names = {playlist_id: call_with_fresh_token(user, db, get_playlist_name, playlist_id) for playlist_id in active}
+        else:
+            names = {playlist["id"]: playlist["name"] for playlist in call_with_fresh_token(user, db, get_my_playlists)}
         cached = _playlist_names[user.id] = (time.monotonic() + TASTE_CACHE_SECONDS, names)
     latest_first = sorted(active, key=lambda playlist_id: active[playlist_id][0][0], reverse=True)
     return [_Group(cached[1][playlist_id].strip(), [song for _, song in active[playlist_id]]) for playlist_id in latest_first if playlist_id in cached[1]]
@@ -322,13 +333,15 @@ def _plan(user: User, db: Session, params: FeedParams) -> _Plan:
     synced = snapshot.synced and bool(snapshot.reference)
     reference = snapshot.reference if synced else top_reference
     known = {seed.name.lower() for seed in for_you} | {name for name, saved in snapshot.saved_by_artist.items() if saved >= KNOWN_MIN_SAVED}
-    top_names = {seed.name.lower() for seed in for_you}
+    top_names = set() if user.is_guest else {seed.name.lower() for seed in for_you}
 
     feedback = _feedback(db, user.id)
     added = feedback.added_since(PERIODS[params.period]) if params.tab == "for_you" else []
     added_names = {name.lower() for name in added}
 
     def for_you_reason(artist: str, featured: bool) -> str:
+        if user.is_guest:
+            return reasons.more_from_playlist(artist, "your playlists", featured)
         saved = snapshot.saved_by_artist.get(artist.lower(), 0)
         if artist.lower() in added_names - top_names and saved < KNOWN_MIN_SAVED:
             return reasons.more_from_added(artist, featured)
@@ -381,7 +394,7 @@ def _plan(user: User, db: Session, params: FeedParams) -> _Plan:
         plan.reason = lambda a: reasons.for_vibe(a.via, a.name)
         if params.vibe:
             try:
-                reading = _reading_for(params.vibe)
+                reading = _reading_for(params.vibe, user)
             except Exception:
                 logger.warning("Could not read vibe %r; using chips and taste", params.vibe, exc_info=True)
                 plan.notice = VIBE_NOTICE
@@ -758,7 +771,7 @@ def _build(user: User, db: Session, params: FeedParams, plan: _Plan, hop2: bool,
     if not tracks:
         return []
 
-    spotify_ids = [track["id"] for track in tracks if track["uri"]]
+    spotify_ids = [] if user.is_guest else [track["id"] for track in tracks if track["uri"]]
     try:
         saved = dict(zip(spotify_ids, call_with_fresh_token(user, db, library_contains, spotify_ids))) if spotify_ids else {}
     except httpx.HTTPStatusError as error:

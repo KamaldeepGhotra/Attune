@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from "react";
 
 import { getLoginUrl } from "../api/client";
 import useFeed from "../hooks/useFeed";
+import { LIKES } from "../hooks/usePlaylists";
 import useSeen from "../hooks/useSeen";
 import useUndoableReject from "../hooks/useUndoableReject";
 import { usePlayer } from "../player/PlayerContext";
 import Message, { PRIMARY_BUTTON } from "./Message";
 import SongRow from "./SongRow";
-import TrackMenu from "./TrackMenu";
+import TrackMenu, { spotifyLink } from "./TrackMenu";
 
 const TOAST_MS = 3000;
+const LIKE_LABELS = ["Like", "Like", "Liked"];
 const EXHAUSTED_COPY = "You've reached the end of new songs for these settings. Try another Show or Discovery setting.";
 
 const TOAST_CLASS = "pointer-events-auto max-w-full truncate rounded-full border border-white/10 bg-raised px-5 py-2.5 shadow-2xl";
@@ -41,7 +43,9 @@ function LoadingRows({ count = 6 }) {
 }
 
 // An endless list of new songs. Adding or rejecting a song swaps in a fresh one; scrolling loads more.
-export default function Feed({ params, addToId, playlistsApi, onSessionExpired, onFindVibe }) {
+export default function Feed({ params, addToId: chosenId, playlistsApi, onSessionExpired, onFindVibe }) {
+  const { guest } = playlistsApi;
+  const addToId = guest ? LIKES : chosenId;
   const feed = useFeed(params, { onSessionExpired });
   const player = usePlayer();
   const sentinelRef = useRef(null);
@@ -98,7 +102,9 @@ export default function Feed({ params, addToId, playlistsApi, onSessionExpired, 
   };
 
   const handleAdd = (track) => {
-    if (addToId) {
+    if (guest) {
+      playlistsApi.add(track, LIKES); // stays in the list, so it can still be opened in Spotify
+    } else if (addToId) {
       addThenReplace(track, addToId);
     } else {
       setAskingFor(track.id);
@@ -156,7 +162,18 @@ export default function Feed({ params, addToId, playlistsApi, onSessionExpired, 
                 addError={playlistsApi.addError(track.id)}
                 onAdd={() => handleAdd(track)}
                 onReject={() => handleReject(track)}
-                menu={
+                addLabels={guest ? LIKE_LABELS : undefined}
+                menu={guest ? (
+                  <a
+                    href={spotifyLink(track)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${track.name} in Spotify`}
+                    className="whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    Open in Spotify
+                  </a>
+                ) : (
                   <TrackMenu
                     track={track}
                     playlists={playlistsApi.playlists}
@@ -170,14 +187,16 @@ export default function Feed({ params, addToId, playlistsApi, onSessionExpired, 
                       playlistsApi.create(name, track.id).then((playlist) => playlist && addFromMenu(track, playlist.id, playlist.name))
                     }
                   />
-                }
+                )}
               />
             ))}
           </ul>
 
           {feed.noSeeds ? (
             <Message
-              title="Spotify doesn't have enough of your listening history for us to start from yet."
+              title={
+                guest ? "We couldn't find anything to start from in your playlists." : "Spotify doesn't have enough of your listening history for us to start from yet."
+              }
               action={onFindVibe && "Try Find a vibe"}
               onAction={onFindVibe}
               primary

@@ -6,6 +6,11 @@ const NEW_PLAYLIST = "__new__";
 
 // Where Add puts songs. Remembered, so it's chosen once.
 export default function AddToPicker({ playlistsApi }) {
+  if (playlistsApi.guest) return null; // guests have no Spotify account to add to
+  return <Picker playlistsApi={playlistsApi} />;
+}
+
+function Picker({ playlistsApi }) {
   const { playlists, playlistsFailed, addToId, chooseAddTo, create, createFailed } = playlistsApi;
   const [creating, setCreating] = useState(false);
 

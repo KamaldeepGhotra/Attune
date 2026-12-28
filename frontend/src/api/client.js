@@ -85,6 +85,11 @@ export function createPlaylist(name) {
   return postJson("/playlists", { name });
 }
 
+// Use Attune from links to public playlists, without a Spotify login.
+export function startAsGuest(links) {
+  return postJson("/guest", { links });
+}
+
 export function logout() {
   return request("/auth/logout", { method: "POST" });
 }

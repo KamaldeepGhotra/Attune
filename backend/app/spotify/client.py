@@ -149,11 +149,22 @@ def get_playlist_name(access_token: str, playlist_id: str) -> str:
     return response.json()["name"]
 
 
+def get_playlist(access_token: str, playlist_id: str) -> dict:
+    """A playlist's ID, name and images, without its songs."""
+    response = httpx.get(
+        f"{SPOTIFY_API_BASE}/playlists/{playlist_id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"fields": "id,name,images"},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 def _is_track(item: dict | None, entry: dict) -> bool:
     return bool(item) and not entry.get("is_local") and item.get("type") == "track"
 
 
-def _all_pages(access_token: str, url: str, item_key: str, pause: float) -> list[dict]:
+def _all_pages(access_token: str, url: str, item_key: str, pause: float, max_tracks: int | None = None) -> list[dict]:
     """Every song across all pages of a list, with when it was added, one request at a time (pause seconds apart)."""
     headers = {"Authorization": f"Bearer {access_token}"}
     tracks: list[dict] = []
@@ -170,6 +181,8 @@ def _all_pages(access_token: str, url: str, item_key: str, pause: float) -> list
             {**entry[item_key], "added_at": entry.get("added_at")} for entry in page["items"] if _is_track(entry.get(item_key), entry)
         )
         url, params = page.get("next"), None
+        if max_tracks and len(tracks) >= max_tracks:
+            return tracks[:max_tracks]
         if url and pause:
             time.sleep(pause)
     return tracks
@@ -180,6 +193,6 @@ def get_all_saved_tracks(access_token: str, pause: float = 0.0) -> list[dict]:
     return _all_pages(access_token, f"{SPOTIFY_API_BASE}/me/tracks", "track", pause)
 
 
-def get_all_playlist_tracks(access_token: str, playlist_id: str, pause: float = 0.0) -> list[dict]:
-    """Every song in a playlist the user owns."""
-    return _all_pages(access_token, f"{SPOTIFY_API_BASE}/playlists/{playlist_id}/items", "item", pause)
+def get_all_playlist_tracks(access_token: str, playlist_id: str, pause: float = 0.0, max_tracks: int | None = None) -> list[dict]:
+    """Every song in a playlist the user owns or that is public, or the first max_tracks."""
+    return _all_pages(access_token, f"{SPOTIFY_API_BASE}/playlists/{playlist_id}/items", "item", pause, max_tracks)

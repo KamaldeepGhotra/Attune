@@ -48,6 +48,7 @@ export default function SongRow({
   onAdd = () => {},
   onReject = () => {},
   menu = null,
+  addLabels = ["Add", "Adding…", "Added"],
 }) {
   const artUrl = track.album?.images?.[0]?.url;
 
@@ -94,7 +95,7 @@ export default function SongRow({
             }`}
           >
             {added ? <CheckIcon className="h-4 w-4" /> : adding ? <Spinner className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
-            {added ? "Added" : adding ? "Adding…" : "Add"}
+            {addLabels[added ? 2 : adding ? 1 : 0]}
           </button>
           <button
             type="button"
